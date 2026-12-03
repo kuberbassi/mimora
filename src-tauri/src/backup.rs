@@ -450,9 +450,11 @@ mod tests {
         fs::create_dir_all(&tmp).unwrap();
         let db = Database::init(&tmp).unwrap();
 
-        let mut settings = AppSettings::default();
-        settings.klipy_api_key = "test-klipy-secret-123".into();
-        settings.close_to_tray = true;
+        let settings = AppSettings {
+            klipy_api_key: "test-klipy-secret-123".into(),
+            close_to_tray: true,
+            ..Default::default()
+        };
         db.save_settings(&settings).unwrap();
 
         let sample_gif = tmp.join("happy-cat-dance.gif");

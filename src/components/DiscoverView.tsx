@@ -1,13 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Copy, Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import {
-  matchOwnedUrls,
-  searchKlipyGifs,
-  starKlipyGif,
-  toggleFavorite,
-  useKlipyGif,
-} from "../api";
+import { useKlipyGif } from "../api";
+import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
 import type { ExternalGifResult } from "../types";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
@@ -19,80 +14,17 @@ interface DiscoverViewProps {
 
 export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverViewProps) {
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [results, setResults] = useState<ExternalGifResult[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [starredMap, setStarredMap] = useState<Record<string, string>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedQuery(query);
-      setPage(1);
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollTop = 0;
-      }
-    }, 360);
-    return () => clearTimeout(t);
-  }, [query]);
+  const klipy = useKlipyDiscover({ enabled: true, query, debounceMs: 360 });
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (page === 1) {
-        setLoading(true);
-      } else {
-        setLoadingMore(true);
-      }
-      setError(null);
-      try {
-        const res = await searchKlipyGifs(debouncedQuery, page);
-        if (cancelled) return;
-        setResults((prev) => {
-          if (page === 1) return res.results;
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...res.results.filter((r) => !seen.has(r.id))];
-        });
-        setHasMore(res.hasMore);
-        const urls = res.results.map((r) => r.downloadUrl);
-        if (urls.length > 0) {
-          matchOwnedUrls(urls)
-            .then((matches) => {
-              if (cancelled) return;
-              setStarredMap((prev) => {
-                const next = { ...prev };
-                for (const item of res.results) {
-                  if (matches[item.downloadUrl]) {
-                    next[item.id] = matches[item.downloadUrl];
-                  }
-                }
-                return next;
-              });
-            })
-            .catch(() => {});
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setError(String(e));
-          if (page === 1) setResults([]);
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedQuery, page]);
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  };
 
   const handleUseDirect = async (item: ExternalGifResult) => {
     try {
@@ -113,24 +45,12 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
 
   const handleToggleStar = async (item: ExternalGifResult) => {
     try {
-      const existingGifId = starredMap[item.id];
-      if (existingGifId) {
-        const isFav = await toggleFavorite(existingGifId);
-        if (!isFav) {
-          setStarredMap((prev) => {
-            const copy = { ...prev };
-            delete copy[item.id];
-            return copy;
-          });
-          onStarred("Removed from Favourites");
-        }
-        return;
-      }
-      const gifId = await starKlipyGif(item);
-      setStarredMap((prev) => ({ ...prev, [item.id]: gifId }));
-      onStarred(`Starred "${item.title}" to Favourites`);
+      const state = await klipy.toggleStar(item);
+      onStarred(
+        state === "starred" ? `Starred "${item.title}" to Favourites` : "Removed from Favourites"
+      );
     } catch (e) {
-      setError(String(e));
+      klipy.setError(String(e));
     }
   };
 
@@ -145,27 +65,25 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
           />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => handleQueryChange(e.target.value)}
             placeholder="Search KLIPY"
             className="w-full rounded-full liquid-pill py-2 pl-10 pr-4 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
           />
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-[11px] text-white/45">
-            Click to copy • Star to save
-          </span>
+          <span className="text-[11px] text-white/45">Click to copy • Star to save</span>
           <span className="rounded-full liquid-bar px-3 py-1 text-[11px] font-medium text-white/70">
             Powered by KLIPY
           </span>
         </div>
       </div>
 
-      {error && (
+      {klipy.error && (
         <div className="liquid-surface flex items-center justify-between rounded-2xl p-4 text-sm text-amber-200 border border-amber-400/20 shrink-0">
           <div className="flex items-center gap-2.5">
             <Globe size={18} weight="duotone" className="shrink-0 text-amber-300" />
-            <span>{error}</span>
+            <span>{klipy.error}</span>
           </div>
           <button
             type="button"
@@ -177,7 +95,7 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
         </div>
       )}
 
-      {loading ? (
+      {klipy.loading ? (
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 content-start">
           {Array.from({ length: 15 }).map((_, i) => (
             <div key={i} className="aspect-[4/3] animate-pulse rounded-2xl bg-white/5" />
@@ -185,14 +103,14 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
         </div>
       ) : (
         <VirtualMediaGrid
-          items={results}
+          items={klipy.results}
           variant="main"
           scrollContainerRef={scrollContainerRef}
-          hasMore={hasMore && !loading && !loadingMore}
-          onEndReached={() => setPage((p) => p + 1)}
+          hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}
+          onEndReached={klipy.loadNextPage}
           getKey={(item, idx) => `${item.id}-${idx}`}
           renderItem={(item) => {
-            const isStarred = Boolean(starredMap[item.id]);
+            const isStarred = Boolean(klipy.starredMap[item.id]);
             const isCopied = copiedId === item.id;
             return (
               <div
@@ -252,7 +170,7 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
             );
           }}
           footer={
-            loadingMore ? (
+            klipy.loadingMore ? (
               <div className="flex h-10 items-center justify-center">
                 <span className="text-[11px] font-medium text-white/45">Loading more...</span>
               </div>

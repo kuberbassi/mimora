@@ -20,13 +20,10 @@ import {
   copyAndUseGif,
   getSettings,
   hidePicker,
-  matchOwnedUrls,
   searchGifs,
-  searchKlipyGifs,
-  starKlipyGif,
-  toggleFavorite,
   useKlipyGif,
 } from "../api";
+import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
 import type {
   AppSettings,
   ExternalGifResult,
@@ -53,7 +50,6 @@ const UTILITY_SCOPES: { id: QuickScope; label: string; icon: React.ReactNode }[]
 
 export function PickerWindow() {
   const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [scope, setScope] = useState<QuickScope>("all");
   const [universe, setUniverse] = useState<UniverseId>("all");
   const [vibe, setVibe] = useState<VibeId>("all");
@@ -61,25 +57,17 @@ export function PickerWindow() {
   const [alwaysAnimateGrid, setAlwaysAnimateGrid] = useState(true);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
-  // Library state
   const [items, setItems] = useState<GifItem[]>([]);
   const [suggestion, setSuggestion] = useState<string | null>(null);
-
-  // KLIPY Discover state inside Quick Picker
-  const [klipyResults, setKlipyResults] = useState<ExternalGifResult[]>([]);
-  const [klipyPage, setKlipyPage] = useState(1);
-  const [klipyHasMore, setKlipyHasMore] = useState(false);
-  const [klipyLoading, setKlipyLoading] = useState(false);
-  const [klipyError, setKlipyError] = useState<string | null>(null);
-  const [starredMap, setStarredMap] = useState<Record<string, string>>({});
   const [copiedKlipyId, setCopiedKlipyId] = useState<string | null>(null);
-
   const [selectedIdx, setSelectedIdx] = useState(0);
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const loadSeqRef = useRef(0);
 
   const isCategoryScope = scope === "all" || scope === "local" || scope === "favorites";
+  const klipy = useKlipyDiscover({ enabled: scope === "discover", query, debounceMs: 320 });
 
   useEffect(() => {
     getSettings()
@@ -99,17 +87,6 @@ export function PickerWindow() {
       unlistenSettings.then((fn) => fn());
     };
   }, []);
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedQuery(query);
-      setKlipyPage(1);
-      if (scope === "discover" && scrollContainerRef.current) {
-        scrollContainerRef.current.scrollTop = 0;
-      }
-    }, 320);
-    return () => clearTimeout(t);
-  }, [query, scope]);
 
   const loadLibrary = async (
     q: string,
@@ -149,58 +126,17 @@ export function PickerWindow() {
     loadLibrary(query, scope, universe, vibe, true);
   }, [query, scope, universe, vibe]);
 
-  // Load KLIPY results when in Discover scope
   useEffect(() => {
-    if (scope !== "discover") return;
-    let cancelled = false;
-    (async () => {
-      setKlipyLoading(true);
-      setKlipyError(null);
-      try {
-        const res = await searchKlipyGifs(debouncedQuery, klipyPage);
-        if (cancelled) return;
-        setKlipyResults((prev) => {
-          if (klipyPage === 1) return res.results;
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...res.results.filter((r) => !seen.has(r.id))];
-        });
-        setKlipyHasMore(res.hasMore);
-        const urls = res.results.map((r) => r.downloadUrl);
-        if (urls.length > 0) {
-          matchOwnedUrls(urls)
-            .then((matches) => {
-              if (cancelled) return;
-              setStarredMap((prev) => {
-                const next = { ...prev };
-                for (const item of res.results) {
-                  if (matches[item.downloadUrl]) {
-                    next[item.id] = matches[item.downloadUrl];
-                  }
-                }
-                return next;
-              });
-            })
-            .catch(() => {});
-        }
-      } catch (e) {
-        if (!cancelled) {
-          setKlipyError(String(e));
-        }
-      } finally {
-        if (!cancelled) setKlipyLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [scope, debouncedQuery, klipyPage]);
+    if (scope === "discover" && scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+  }, [klipy.debouncedQuery, scope]);
 
   useEffect(() => {
     inputRef.current?.focus();
     const unlistenOpen = listen("picker-opened", () => {
       setQuery("");
-      setDebouncedQuery("");
-      setKlipyPage(1);
+      klipy.resetPagination();
       setSelectedIdx(0);
       getSettings()
         .then((s) => {
@@ -221,38 +157,34 @@ export function PickerWindow() {
   }, [query, scope, universe, vibe]);
 
   const handleUseLibrary = async (item: GifItem) => {
-    await copyAndUseGif(item.id, true);
+    try {
+      await copyAndUseGif(item.id, true);
+    } catch (err) {
+      console.error("Copy failed:", err);
+    }
   };
 
   const handleUseKlipy = async (item: ExternalGifResult) => {
-    setCopiedKlipyId(item.id);
-    await useKlipyGif(item, true);
-    setCopiedKlipyId(null);
-  };
-
-  const handleStarKlipy = async (item: ExternalGifResult) => {
-    const existing = starredMap[item.id];
-    if (existing) {
-      const fav = await toggleFavorite(existing);
-      if (!fav) {
-        setStarredMap((prev) => {
-          const copy = { ...prev };
-          delete copy[item.id];
-          return copy;
-        });
-      }
-      return;
+    try {
+      setCopiedKlipyId(item.id);
+      await useKlipyGif(item, true);
+    } catch (err) {
+      klipy.setError(String(err));
+    } finally {
+      setCopiedKlipyId(null);
     }
-    const gifId = await starKlipyGif(item);
-    setStarredMap((prev) => ({ ...prev, [item.id]: gifId }));
   };
 
   const handleClearRecent = async () => {
-    await clearRecentHistory();
-    setItems([]);
+    try {
+      await clearRecentHistory();
+      setItems([]);
+    } catch (err) {
+      console.error("Failed to clear history:", err);
+    }
   };
 
-  const activeCount = scope === "discover" ? klipyResults.length : items.length;
+  const activeCount = scope === "discover" ? klipy.results.length : items.length;
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -289,7 +221,7 @@ export function PickerWindow() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (scope === "discover") {
-        const picked = klipyResults[selectedIdx];
+        const picked = klipy.results[selectedIdx];
         if (picked) handleUseKlipy(picked);
       } else {
         const picked = items[selectedIdx];
@@ -378,7 +310,6 @@ export function PickerWindow() {
         {/* Filter Header */}
         <div className="relative z-10 flex flex-col gap-1.5 border-b border-white/10 px-3.5 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Scopes: library group cleanly separated from Recent & Discover */}
             <div className="flex items-center gap-1 rounded-full p-0.5 liquid-bar">
               {LIBRARY_SCOPES.map(renderScopePill)}
               <span className="mx-0.5 h-3.5 w-px bg-white/12" aria-hidden="true" />
@@ -490,7 +421,6 @@ export function PickerWindow() {
           )}
         </div>
 
-        {/* Typo suggestion */}
         {isCategoryScope && suggestion && query.trim() && (
           <div className="relative z-10 flex items-center gap-2 border-b border-white/8 bg-white/[0.03] px-4 py-1.5 text-[11px] text-white/65">
             <span>Did you mean</span>
@@ -506,11 +436,11 @@ export function PickerWindow() {
 
         {/* Grid */}
         {scope === "discover" ? (
-          klipyError ? (
+          klipy.error ? (
             <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center text-amber-200/85 px-6">
-              <p className="text-xs font-medium">{klipyError}</p>
+              <p className="text-xs font-medium">{klipy.error}</p>
             </div>
-          ) : klipyLoading && klipyResults.length === 0 ? (
+          ) : klipy.loading && klipy.results.length === 0 ? (
             <div className="relative z-10 flex-1 overflow-y-auto p-3.5">
               <div className="grid grid-cols-4 gap-2.5 content-start">
                 {Array.from({ length: 12 }).map((_, i) => (
@@ -520,15 +450,15 @@ export function PickerWindow() {
             </div>
           ) : (
             <VirtualMediaGrid
-              items={klipyResults}
+              items={klipy.results}
               variant="picker"
               scrollContainerRef={scrollContainerRef}
               activeIndex={selectedIdx}
-              hasMore={klipyHasMore && !klipyLoading}
-              onEndReached={() => setKlipyPage((p) => p + 1)}
+              hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}
+              onEndReached={klipy.loadNextPage}
               getKey={(item, idx) => `${item.id}-${idx}`}
               renderItem={(item, idx) => {
-                const isStarred = Boolean(starredMap[item.id]);
+                const isStarred = Boolean(klipy.starredMap[item.id]);
                 const isSelected = idx === selectedIdx;
                 const isCopied = copiedKlipyId === item.id;
                 return (
@@ -553,7 +483,7 @@ export function PickerWindow() {
                       whileTap={{ scale: 0.85 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleStarKlipy(item);
+                        klipy.toggleStar(item).catch((err) => klipy.setError(String(err)));
                       }}
                       aria-label={isStarred ? "Unstar" : "Star"}
                       className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-colors ${
@@ -573,7 +503,7 @@ export function PickerWindow() {
                 );
               }}
               footer={
-                klipyLoading && klipyResults.length > 0 ? (
+                klipy.loadingMore ? (
                   <div className="flex h-8 items-center justify-center">
                     <span className="text-[11px] text-white/45">Loading more...</span>
                   </div>
@@ -615,9 +545,7 @@ export function PickerWindow() {
 
         <div className="relative z-10 flex items-center justify-between border-t border-white/10 px-4 py-2 text-[11px] text-white/50">
           <span>
-            {scope === "discover"
-              ? `${klipyResults.length} KLIPY results`
-              : `${items.length} clips`}
+            {scope === "discover" ? `${klipy.results.length} KLIPY results` : `${items.length} clips`}
           </span>
           <span>Tab switch • Arrows move • Enter paste</span>
         </div>

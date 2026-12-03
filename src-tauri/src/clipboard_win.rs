@@ -32,7 +32,7 @@ mod imp {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PWSTR;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, HGLOBAL, HWND};
+    use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND};
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
     };
@@ -55,6 +55,7 @@ mod imp {
                 .map_err(|e| format!("GlobalAlloc failed: {e}"))?;
             let ptr = GlobalLock(hglobal) as *mut u8;
             if ptr.is_null() {
+                let _ = GlobalFree(Some(hglobal));
                 return Err("GlobalLock returned null".into());
             }
             std::ptr::copy_nonoverlapping(payload.as_ptr(), ptr, payload.len());
@@ -70,11 +71,15 @@ mod imp {
                 std::thread::sleep(std::time::Duration::from_millis(12));
             }
             if !opened {
+                let _ = GlobalFree(Some(hglobal));
                 return Err("clipboard is busy".into());
             }
             let _ = EmptyClipboard();
             let res = SetClipboardData(format, Some(HANDLE(hglobal.0)));
             let _ = CloseClipboard();
+            if res.is_err() {
+                let _ = GlobalFree(Some(hglobal));
+            }
             res.map(|_| ()).map_err(|e| format!("SetClipboardData failed: {e}"))
         }
     }
@@ -179,3 +184,27 @@ pub fn capture_foreground() -> ForegroundTarget {
 pub fn focus(_: isize) {}
 #[cfg(not(windows))]
 pub fn send_ctrl_v() {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn target_detection_matches_discord_whatsapp_telegram() {
+        let discord = ForegroundTarget {
+            hwnd: 1,
+            process: "Discord.exe".into(),
+            title: "#general - Discord".into(),
+        };
+        assert!(discord.is_discord());
+        assert!(!discord.is_whatsapp_or_telegram());
+
+        let wa = ForegroundTarget {
+            hwnd: 2,
+            process: "chrome.exe".into(),
+            title: "WhatsApp - Google Chrome".into(),
+        };
+        assert!(wa.is_whatsapp_or_telegram());
+        assert!(!wa.is_discord());
+    }
+}

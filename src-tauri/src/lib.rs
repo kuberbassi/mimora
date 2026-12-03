@@ -8,7 +8,10 @@ mod providers;
 
 use backup::{BackupInfo, RestoreSummary};
 use clipboard_win::ForegroundTarget;
-use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob, SearchResponse};
+use db::{
+    AppSettings, CategoryCounts, Collection, Database, GifItem, GifQuery, ImportSummary, MediaJob,
+    SearchResponse,
+};
 use ffmpeg::FfmpegStatus;
 use media::TenorRef;
 use providers::{ExternalGifResult, ExternalSearchResponse};
@@ -43,15 +46,15 @@ fn search_gifs(
     recent_only: Option<bool>,
     collection_id: Option<String>,
 ) -> Result<SearchResponse, String> {
-    state.db.search_gifs(
-        query.as_deref(),
-        universe.as_deref(),
-        vibe.as_deref(),
-        source_type.as_deref(),
-        favorites_only.unwrap_or(false),
-        recent_only.unwrap_or(false),
-        collection_id.as_deref(),
-    )
+    state.db.search_gifs(&GifQuery {
+        query: query.as_deref(),
+        universe: universe.as_deref(),
+        vibe: vibe.as_deref(),
+        source_type: source_type.as_deref(),
+        favorites_only: favorites_only.unwrap_or(false),
+        recent_only: recent_only.unwrap_or(false),
+        collection_id: collection_id.as_deref(),
+    })
 }
 
 #[tauri::command]
@@ -175,21 +178,41 @@ async fn copy_and_use_gif(
     let _ = state.db.record_usage(&gif_id);
 
     if is_picker {
-        if let Some(picker) = app.get_webview_window("picker") {
-            let _ = picker.hide();
-        }
-        if settings.auto_paste {
-            let hwnd = target.hwnd;
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(75));
-                clipboard_win::focus(hwnd);
-                std::thread::sleep(std::time::Duration::from_millis(65));
-                clipboard_win::send_ctrl_v();
-            });
-        }
+        dispatch_paste_to_target(&app, &target, settings.auto_paste);
     }
 
     Ok(outcome)
+}
+
+fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarget, auto_paste: bool) {
+    if let Some(picker) = app.get_webview_window("picker") {
+        let _ = picker.hide();
+    }
+    if auto_paste {
+        let hwnd = target.hwnd;
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(75));
+            clipboard_win::focus(hwnd);
+            std::thread::sleep(std::time::Duration::from_millis(65));
+            clipboard_win::send_ctrl_v();
+        });
+    }
+}
+
+fn cleanup_stale_temp(temp_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(temp_dir) else {
+        return;
+    };
+    let max_age = std::time::Duration::from_secs(7200);
+    for entry in entries.flatten() {
+        if let Ok(meta) = entry.metadata() {
+            if let Ok(modified) = meta.modified() {
+                if modified.elapsed().unwrap_or_default() > max_age {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
+    }
 }
 
 async fn ensure_mp4_file(
@@ -558,18 +581,7 @@ async fn use_klipy_gif(
     };
 
     if from_p {
-        if let Some(picker) = app.get_webview_window("picker") {
-            let _ = picker.hide();
-        }
-        if settings.auto_paste {
-            let hwnd = target.hwnd;
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(75));
-                clipboard_win::focus(hwnd);
-                std::thread::sleep(std::time::Duration::from_millis(65));
-                clipboard_win::send_ctrl_v();
-            });
-        }
+        dispatch_paste_to_target(&app, &target, settings.auto_paste);
     }
     Ok(outcome)
 }
@@ -742,6 +754,7 @@ pub fn run() {
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
             let db = Arc::new(Database::init(&data_dir).expect("failed to init sqlite"));
+            cleanup_stale_temp(&db.media_dir.join("_tmp"));
             let media_notify = Arc::new(Notify::new());
             let last_target = Arc::new(Mutex::new(ForegroundTarget::default()));
             let http = media::http_client();

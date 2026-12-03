@@ -1,4 +1,4 @@
-use crate::logic_engine::{classify_and_tag, suggest_correction, PreparedQuery};
+use crate::logic_engine::{classify_and_tag, suggest_correction, PreparedQuery, ScoreTarget};
 use crate::media::{compute_dhash, hamming_hex, TenorRef};
 use chrono::Utc;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -111,6 +111,17 @@ pub struct MediaJob {
     pub local_path: String,
     pub mime_type: String,
     pub source_url: Option<String>,
+}
+
+#[derive(Default)]
+pub struct GifQuery<'a> {
+    pub query: Option<&'a str>,
+    pub universe: Option<&'a str>,
+    pub vibe: Option<&'a str>,
+    pub source_type: Option<&'a str>,
+    pub favorites_only: bool,
+    pub recent_only: bool,
+    pub collection_id: Option<&'a str>,
 }
 
 pub struct Database {
@@ -558,17 +569,7 @@ impl Database {
         Ok((id, true))
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn list_gifs(
-        &self,
-        query: Option<&str>,
-        universe: Option<&str>,
-        vibe: Option<&str>,
-        source_type: Option<&str>,
-        favorites_only: bool,
-        recent_only: bool,
-        collection_id: Option<&str>,
-    ) -> Result<Vec<GifItem>, String> {
+    pub fn list_gifs(&self, q: &GifQuery<'_>) -> Result<Vec<GifItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
 
         let mut sql = format!(
@@ -577,26 +578,26 @@ impl Database {
         let mut conds: Vec<&str> = Vec::new();
         let mut args: Vec<String> = Vec::new();
 
-        if let Some(cid) = collection_id.filter(|c| !c.is_empty()) {
+        if let Some(cid) = q.collection_id.filter(|c| !c.is_empty()) {
             sql.push_str(" INNER JOIN collection_items ci ON ci.gif_id = g.id");
             conds.push("ci.collection_id = ?");
             args.push(cid.to_string());
         }
-        if let Some(st) = source_type.filter(|s| !s.is_empty() && *s != "all") {
+        if let Some(st) = q.source_type.filter(|s| !s.is_empty() && *s != "all") {
             conds.push("g.source_type = ?");
             args.push(st.to_string());
         }
-        if favorites_only {
+        if q.favorites_only {
             conds.push("f.gif_id IS NOT NULL");
         }
-        if recent_only {
+        if q.recent_only {
             conds.push("g.last_used_at IS NOT NULL");
         }
-        if let Some(u) = universe.filter(|u| !u.is_empty() && *u != "all") {
+        if let Some(u) = q.universe.filter(|u| !u.is_empty() && *u != "all") {
             conds.push("g.universe = ?");
             args.push(u.to_string());
         }
-        if let Some(v) = vibe.filter(|v| !v.is_empty() && *v != "all") {
+        if let Some(v) = q.vibe.filter(|v| !v.is_empty() && *v != "all") {
             conds.push("g.primary_vibe = ?");
             args.push(v.to_string());
         }
@@ -604,7 +605,7 @@ impl Database {
             sql.push_str(" WHERE ");
             sql.push_str(&conds.join(" AND "));
         }
-        sql.push_str(if recent_only {
+        sql.push_str(if q.recent_only {
             " ORDER BY g.last_used_at DESC"
         } else {
             " ORDER BY is_fav DESC, g.use_count DESC, g.title COLLATE NOCASE ASC"
@@ -617,22 +618,22 @@ impl Database {
             .filter_map(|r| r.ok())
             .collect();
 
-        let Some(pq) = query.and_then(PreparedQuery::new) else {
+        let Some(pq) = q.query.and_then(PreparedQuery::new) else {
             return Ok(items);
         };
 
         let mut scored: Vec<(f32, GifItem)> = items
             .into_iter()
             .filter_map(|it| {
-                let s = pq.score(
-                    &it.title,
-                    &it.filename,
-                    &it.primary_vibe,
-                    &it.universe,
-                    &it.tags,
-                    it.is_favorite,
-                    it.use_count,
-                );
+                let s = pq.score(&ScoreTarget {
+                    title: &it.title,
+                    filename: &it.filename,
+                    primary_vibe: &it.primary_vibe,
+                    universe: &it.universe,
+                    tags: &it.tags,
+                    is_favorite: it.is_favorite,
+                    use_count: it.use_count,
+                });
                 (s > 0.0).then_some((s, it))
             })
             .collect();
@@ -640,28 +641,10 @@ impl Database {
         Ok(scored.into_iter().map(|(_, it)| it).collect())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn search_gifs(
-        &self,
-        query: Option<&str>,
-        universe: Option<&str>,
-        vibe: Option<&str>,
-        source_type: Option<&str>,
-        favorites_only: bool,
-        recent_only: bool,
-        collection_id: Option<&str>,
-    ) -> Result<SearchResponse, String> {
-        let items = self.list_gifs(
-            query,
-            universe,
-            vibe,
-            source_type,
-            favorites_only,
-            recent_only,
-            collection_id,
-        )?;
+    pub fn search_gifs(&self, q: &GifQuery<'_>) -> Result<SearchResponse, String> {
+        let items = self.list_gifs(q)?;
 
-        let suggestion = if let Some(q) = query.map(|s| s.trim()).filter(|s| s.len() >= 3) {
+        let suggestion = if let Some(raw_q) = q.query.map(|s| s.trim()).filter(|s| s.len() >= 3) {
             if items.len() <= 2 {
                 let vocab: Vec<String> = {
                     let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -673,7 +656,7 @@ impl Database {
                         .map_err(|e| e.to_string())?;
                     mapped.filter_map(|r| r.ok()).collect()
                 };
-                suggest_correction(q, &vocab)
+                suggest_correction(raw_q, &vocab)
             } else {
                 None
             }
@@ -999,4 +982,82 @@ fn attach_tag(conn: &Connection, gif_id: &str, tag: &str) -> Result<(), String> 
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn dedup_filters_collections_and_recent_clear() {
+        let tmp = env::temp_dir().join(format!("mimora_db_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+
+        let a = tmp.join("gojo-hype.gif");
+        let b = tmp.join("coding-late-night.mp4");
+        fs::write(&a, b"GIF89a_alpha").unwrap();
+        fs::write(&b, b"ftypmp42_beta").unwrap();
+
+        let (id_a, ins_a) = db.import_single_file(&a, false, None, None, None, &[]).unwrap();
+        let (_, dup_a) = db.import_single_file(&a, false, None, None, None, &[]).unwrap();
+        let (id_b, ins_b) = db.import_single_file(&b, false, None, None, None, &[]).unwrap();
+        assert!(ins_a && !dup_a && ins_b);
+        assert_eq!(db.total_count().unwrap(), 2);
+
+        let anime = db
+            .list_gifs(&GifQuery {
+                universe: Some("anime_cartoon"),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(anime.len(), 1);
+        assert_eq!(anime[0].id, id_a);
+
+        db.record_usage(&id_b).unwrap();
+        assert_eq!(
+            db.list_gifs(&GifQuery {
+                recent_only: true,
+                ..Default::default()
+            })
+            .unwrap()
+            .len(),
+            1
+        );
+        db.clear_recent_history().unwrap();
+        assert_eq!(
+            db.list_gifs(&GifQuery {
+                recent_only: true,
+                ..Default::default()
+            })
+            .unwrap()
+            .len(),
+            0
+        );
+
+        let col = db.create_collection("Test Pack", "").unwrap();
+        db.add_to_collection(&col.id, &id_a).unwrap();
+        assert_eq!(
+            db.list_gifs(&GifQuery {
+                collection_id: Some(&col.id),
+                ..Default::default()
+            })
+            .unwrap()
+            .len(),
+            1
+        );
+        db.remove_from_collection(&col.id, &id_a).unwrap();
+        assert_eq!(
+            db.list_gifs(&GifQuery {
+                collection_id: Some(&col.id),
+                ..Default::default()
+            })
+            .unwrap()
+            .len(),
+            0
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

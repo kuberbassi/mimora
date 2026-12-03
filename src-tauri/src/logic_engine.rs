@@ -332,6 +332,17 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
     }
 }
 
+/// Target fields evaluated against a prepared query.
+pub struct ScoreTarget<'a> {
+    pub title: &'a str,
+    pub filename: &'a str,
+    pub primary_vibe: &'a str,
+    pub universe: &'a str,
+    pub tags: &'a [String],
+    pub is_favorite: bool,
+    pub use_count: i64,
+}
+
 /// A search query parsed once and reused across every item, with typo tolerance.
 pub struct PreparedQuery {
     pub raw: String,
@@ -365,19 +376,14 @@ impl PreparedQuery {
         Some(Self { raw, tokens, terms })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn score(
-        &self,
-        title: &str,
-        filename: &str,
-        primary_vibe: &str,
-        universe: &str,
-        tags: &[String],
-        is_favorite: bool,
-        use_count: i64,
-    ) -> f32 {
-        let title_l = title.to_lowercase();
-        let file_l = filename.to_lowercase();
+    pub fn score(&self, target: &ScoreTarget<'_>) -> f32 {
+        let title_l = target.title.to_lowercase();
+        let file_l = target.filename.to_lowercase();
+        let primary_vibe = target.primary_vibe;
+        let universe = target.universe;
+        let tags = target.tags;
+        let is_favorite = target.is_favorite;
+        let use_count = target.use_count;
         let mut score = 0.0_f32;
 
         if title_l == self.raw {
@@ -545,7 +551,16 @@ mod tests {
     #[test]
     fn typo_tolerance_and_suggestion_work() {
         let pq = PreparedQuery::new("gokku").unwrap();
-        let s = pq.score("Goku Ultra", "goku-ultra.webm", "hype", "anime_cartoon", &["goku".into()], false, 0);
+        let tags = vec!["goku".to_string()];
+        let s = pq.score(&ScoreTarget {
+            title: "Goku Ultra",
+            filename: "goku-ultra.webm",
+            primary_vibe: "hype",
+            universe: "anime_cartoon",
+            tags: &tags,
+            is_favorite: false,
+            use_count: 0,
+        });
         assert!(s > 0.0);
         assert_eq!(suggest_correction("gokku", &["goku".into()]), Some("goku".into()));
     }
