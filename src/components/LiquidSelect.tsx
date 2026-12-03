@@ -48,6 +48,8 @@ export function LiquidSelect<T extends string = string>({
     <div ref={rootRef} className="relative w-full">
       <button
         type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         className={`flex h-10 w-full items-center justify-between gap-2 rounded-xl liquid-pill px-3.5 text-left text-xs text-white transition-all hover:bg-white/[0.08] ${
           open ? "ring-1 ring-violet-400/60" : ""
@@ -68,6 +70,7 @@ export function LiquidSelect<T extends string = string>({
       <AnimatePresence>
         {open && (
           <motion.div
+            role="listbox"
             initial={{ opacity: 0, y: -6, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.98 }}

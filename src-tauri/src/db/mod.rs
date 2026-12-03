@@ -1,19 +1,19 @@
+pub mod collections;
+pub mod import;
+
 use crate::logic_engine::{classify_and_tag, suggest_correction, PreparedQuery, ScoreTarget};
-use crate::media::{compute_dhash, hamming_hex, TenorRef};
+use crate::media::TenorRef;
 use chrono::Utc;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use uuid::Uuid;
-use walkdir::WalkDir;
 
 const LOGIC_VERSION: &str = "4";
-const SIDECAR: &str = "mimora-sources.json";
-const TAG_SEP: char = '\u{1f}';
+pub(super) const SIDECAR: &str = "mimora-sources.json";
+pub(super) const TAG_SEP: char = '\u{1f}';
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -164,23 +164,6 @@ fn row_to_item(r: &rusqlite::Row) -> rusqlite::Result<GifItem> {
     })
 }
 
-fn mime_for(ext: &str) -> &'static str {
-    match ext {
-        "webm" => "video/webm",
-        "mp4" => "video/mp4",
-        "webp" => "image/webp",
-        "apng" | "png" => "image/png",
-        _ => "image/gif",
-    }
-}
-
-fn read_sidecar(dir: &Path) -> HashMap<String, String> {
-    fs::read_to_string(dir.join(SIDECAR))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
-}
-
 impl Database {
     pub fn init(app_data_dir: &Path) -> Result<Self, String> {
         fs::create_dir_all(app_data_dir).map_err(|e| e.to_string())?;
@@ -265,6 +248,7 @@ impl Database {
         ] {
             add_column_if_missing(&conn, "gifs", col, ddl)?;
         }
+
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS idx_gifs_universe ON gifs(universe);
              CREATE INDEX IF NOT EXISTS idx_gifs_vibe ON gifs(primary_vibe);
@@ -273,7 +257,7 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
-        // One-time upgrade so older low-res 200px/WebP thumbnails upgrade cleanly to crisp medium GIFs
+        // One-time upgrade so older low-res thumbnails upgrade cleanly to crisp medium GIFs
         let media_ver: Option<String> = conn
             .query_row("SELECT value FROM settings WHERE key = 'media_quality_v2'", [], |r| r.get(0))
             .optional()
@@ -328,7 +312,7 @@ impl Database {
                 if let Some(dir) = Path::new(&local_path).parent() {
                     let map = sidecars
                         .entry(dir.to_path_buf())
-                        .or_insert_with(|| read_sidecar(dir));
+                        .or_insert_with(|| import::read_sidecar(dir));
                     src = map.get(&filename).cloned();
                 }
             }
@@ -414,159 +398,6 @@ impl Database {
             .map_err(|e| e.to_string())?;
         }
         Ok(())
-    }
-
-    pub fn import_folder(&self, folder: &Path, copy_to_library: bool) -> Result<ImportSummary, String> {
-        let mut summary = ImportSummary { imported: 0, duplicates: 0, failed: 0 };
-        let mut sidecars: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
-
-        for entry in WalkDir::new(folder).into_iter().filter_map(|e| e.ok()) {
-            if !entry.file_type().is_file() {
-                continue;
-            }
-            let path = entry.path();
-            let ext = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.to_lowercase())
-                .unwrap_or_default();
-            if !matches!(ext.as_str(), "gif" | "mp4" | "webm" | "webp" | "apng") {
-                continue;
-            }
-            let dir = path.parent().unwrap_or(folder).to_path_buf();
-            let map = sidecars.entry(dir.clone()).or_insert_with(|| read_sidecar(&dir));
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-            let src = map.get(name).cloned();
-            let provider = src.as_deref().and_then(TenorRef::parse).map(|_| "tenor");
-
-            match self.import_single_file(path, copy_to_library, provider, src.as_deref(), None, &[]) {
-                Ok((_, true)) => summary.imported += 1,
-                Ok((_, false)) => summary.duplicates += 1,
-                Err(_) => summary.failed += 1,
-            }
-        }
-        Ok(summary)
-    }
-
-    /// Returns `(gif_id, was_newly_inserted)`.
-    pub fn import_single_file(
-        &self,
-        src_path: &Path,
-        copy_to_library: bool,
-        source_provider: Option<&str>,
-        source_url: Option<&str>,
-        share_url: Option<&str>,
-        extra_tags: &[String],
-    ) -> Result<(String, bool), String> {
-        let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
-        let content_hash = hex::encode(Sha256::digest(&bytes));
-
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let existing_id: Option<String> = conn
-            .query_row(
-                "SELECT id FROM gifs WHERE content_hash = ?1",
-                params![content_hash],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
-        if let Some(eid) = existing_id {
-            return Ok((eid, false));
-        }
-
-        // Check source URL / share URL match
-        if let Some(url) = source_url.filter(|u| !u.is_empty()) {
-            let url_match: Option<String> = conn
-                .query_row(
-                    "SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1",
-                    params![url],
-                    |r| r.get(0),
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-            if let Some(eid) = url_match {
-                return Ok((eid, false));
-            }
-        }
-
-        // Check perceptual dHash match across existing posters / local GIFs
-        let phash = compute_dhash(src_path);
-        if let Some(ref ph) = phash {
-            let mut ph_stmt = conn
-                .prepare_cached("SELECT id, phash FROM gifs WHERE phash IS NOT NULL")
-                .map_err(|e| e.to_string())?;
-            let mut rows = ph_stmt.query([]).map_err(|e| e.to_string())?;
-            while let Ok(Some(r)) = rows.next() {
-                let eid: String = r.get(0).unwrap_or_default();
-                let other_ph: String = r.get(1).unwrap_or_default();
-                if hamming_hex(ph, &other_ph) <= 4 {
-                    return Ok((eid, false));
-                }
-            }
-        }
-
-        let filename = src_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("reaction.gif")
-            .to_string();
-        let ext = src_path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.to_lowercase())
-            .unwrap_or_else(|| "gif".into());
-
-        let id = Uuid::new_v4().to_string();
-        let final_path = if copy_to_library {
-            let dest = self.media_dir.join("library").join(format!("{}_{}", &id[..8], filename));
-            if let Some(p) = dest.parent() {
-                fs::create_dir_all(p).map_err(|e| e.to_string())?;
-            }
-            fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
-            dest
-        } else {
-            src_path.to_path_buf()
-        };
-
-        let tenor = source_url.and_then(TenorRef::parse);
-        let share = share_url
-            .map(|s| s.to_string())
-            .or_else(|| tenor.as_ref().map(|t| t.share_gif()));
-
-        let classified = classify_and_tag(&filename, extra_tags);
-        let now = Utc::now().to_rfc3339();
-
-        conn.execute(
-            "INSERT INTO gifs (
-                id, title, filename, local_path, mime_type, file_size, content_hash, phash, universe,
-                primary_vibe, created_at, source_type, source_provider, source_url, source_id,
-                share_url, media_state
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0)",
-            params![
-                id,
-                classified.clean_title,
-                filename,
-                final_path.to_string_lossy().to_string(),
-                mime_for(&ext),
-                bytes.len() as i64,
-                content_hash,
-                phash,
-                classified.universe,
-                classified.primary_vibe,
-                now,
-                if source_provider == Some("klipy") { "provider" } else { "local" },
-                source_provider,
-                source_url,
-                tenor.as_ref().map(|t| t.id.clone()),
-                share,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-
-        for tag in classified.auto_tags {
-            attach_tag(&conn, &id, &tag)?;
-        }
-        Ok((id, true))
     }
 
     pub fn list_gifs(&self, q: &GifQuery<'_>) -> Result<Vec<GifItem>, String> {
@@ -701,7 +532,6 @@ impl Database {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    /// media_state: 1 = ready, 2 = nothing could be generated (frontend falls back).
     pub fn set_media(
         &self,
         gif_id: &str,
@@ -866,84 +696,6 @@ impl Database {
         Ok(CategoryCounts { total, anime_cartoon, live_meme, vibes })
     }
 
-    pub fn list_collections(&self) -> Result<Vec<Collection>, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT c.id, c.name, c.description, c.created_at, COUNT(ci.gif_id)
-                 FROM collections c LEFT JOIN collection_items ci ON ci.collection_id = c.id
-                 GROUP BY c.id ORDER BY c.created_at DESC",
-            )
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok(Collection {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    description: r.get(2)?,
-                    created_at: r.get(3)?,
-                    item_count: r.get(4)?,
-                })
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
-    }
-
-    pub fn create_collection(&self, name: &str, description: &str) -> Result<Collection, String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let id = Uuid::new_v4().to_string();
-        let now = Utc::now().to_rfc3339();
-        conn.execute(
-            "INSERT INTO collections (id, name, description, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, name, description, now],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(Collection {
-            id,
-            name: name.into(),
-            description: description.into(),
-            item_count: 0,
-            created_at: now,
-        })
-    }
-
-    pub fn add_to_collection(&self, collection_id: &str, gif_id: &str) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "INSERT OR IGNORE INTO collection_items (collection_id, gif_id, added_at) VALUES (?1, ?2, ?3)",
-            params![collection_id, gif_id, Utc::now().to_rfc3339()],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn remove_from_collection(&self, collection_id: &str, gif_id: &str) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "DELETE FROM collection_items WHERE collection_id = ?1 AND gif_id = ?2",
-            params![collection_id, gif_id],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn rename_collection(&self, collection_id: &str, name: &str) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "UPDATE collections SET name = ?1 WHERE id = ?2",
-            params![name.trim(), collection_id],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    pub fn delete_collection(&self, collection_id: &str) -> Result<(), String> {
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        conn.execute("DELETE FROM collections WHERE id = ?1", params![collection_id])
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
     pub fn total_count(&self) -> Result<i64, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.query_row("SELECT COUNT(1) FROM gifs", [], |r| r.get(0))
@@ -969,7 +721,7 @@ fn add_column_if_missing(conn: &Connection, table: &str, col: &str, ddl: &str) -
     Ok(())
 }
 
-fn attach_tag(conn: &Connection, gif_id: &str, tag: &str) -> Result<(), String> {
+pub(super) fn attach_tag(conn: &Connection, gif_id: &str, tag: &str) -> Result<(), String> {
     let clean = tag.trim().to_lowercase().replace(TAG_SEP, " ");
     if clean.is_empty() {
         return Ok(());
