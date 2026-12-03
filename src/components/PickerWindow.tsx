@@ -321,9 +321,9 @@ export function PickerWindow() {
 
         <div className="relative z-10 flex items-center justify-between border-t border-white/10 px-4 py-2 text-[11px] text-white/50">
           <span>
-            Showing {visibleItems.length} of {items.length}
+            {visibleItems.length} of {items.length}
           </span>
-          <span>Smart paste for Discord, WhatsApp and more</span>
+          <span>Click or Enter to paste</span>
         </div>
       </motion.div>
     </div>

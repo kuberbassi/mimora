@@ -58,6 +58,7 @@ import { DiscoverView } from "./components/DiscoverView";
 import { LiquidSelect } from "./components/LiquidSelect";
 import { LiquidToggle } from "./components/LiquidToggle";
 import { MediaTile } from "./components/MediaTile";
+import { formatShortcutTokens, ShortcutRecorder } from "./components/ShortcutRecorder";
 import { VibeIcon } from "./components/VibeIcon";
 import type {
   AppSettings,
@@ -85,23 +86,23 @@ const PAGE_SIZE = 40;
 const PASTE_MODE_OPTIONS = [
   {
     value: "smart" as PasteMode,
-    label: "Smart (Recommended)",
-    description: "GIF link in Discord, MP4 loop in WhatsApp/Telegram, .gif file elsewhere",
+    label: "Smart (Auto)",
+    description: "GIF link in Discord, MP4 loop in WhatsApp, GIF file elsewhere",
   },
   {
     value: "link" as PasteMode,
-    label: "Always Native GIF Link",
-    description: "Pastes the direct .gif URL when available",
+    label: "Native GIF Link",
+    description: "Direct URL embed where supported",
   },
   {
     value: "mp4" as PasteMode,
-    label: "Always MP4 Loop",
-    description: "Best for WhatsApp and Telegram animated playback",
+    label: "MP4 Loop",
+    description: "Best for WhatsApp and Telegram",
   },
   {
     value: "file" as PasteMode,
-    label: "Always .gif File",
-    description: "Copies an actual .gif file to clipboard",
+    label: "GIF File",
+    description: "Copies local .gif file to clipboard",
   },
 ];
 
@@ -335,11 +336,13 @@ export function App() {
     refreshLibrary(true);
   };
 
-  const handleSaveSettings = async () => {
+  const handleSaveSettings = async (override?: AppSettings) => {
+    const next = override ?? settings;
     try {
-      await saveSettings(settings);
+      await saveSettings(next);
+      setSettings(next);
       refreshBackupInfo();
-      showToast("Settings saved and auto-backed up");
+      showToast("Settings saved");
     } catch (err) {
       showToast(String(err));
     }
@@ -572,18 +575,23 @@ export function App() {
               })}
             </nav>
 
-            <div className="liquid-surface rounded-2xl p-3.5 text-[11px] text-white/70">
+            <div className="liquid-surface rounded-2xl p-3.5 text-[11px] text-white/65 space-y-2">
               <div className="flex items-center gap-1.5 font-semibold text-violet-200">
                 <Keyboard size={14} weight="duotone" />
-                Global Shortcut
+                Quick Picker
               </div>
-              <p className="mt-1.5 leading-relaxed text-white/55">
-                Press{" "}
-                <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/90 border border-white/10">
-                  {settings.shortcut.replace("CommandOrControl", "Ctrl")}
-                </kbd>{" "}
-                in Discord, WhatsApp, or any app.
-              </p>
+              <div className="flex flex-wrap items-center gap-1">
+                {formatShortcutTokens(settings.shortcut).map((k, idx, arr) => (
+                  <span key={`${k}-${idx}`} className="flex items-center gap-1">
+                    <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-white/90 border border-white/12">
+                      {k}
+                    </kbd>
+                    {idx < arr.length - 1 && (
+                      <span className="text-[10px] text-white/35">+</span>
+                    )}
+                  </span>
+                ))}
+              </div>
             </div>
           </aside>
 
@@ -782,25 +790,31 @@ export function App() {
               />
             ) : section === "settings" ? (
               <div className="flex-1 overflow-y-auto p-1.5">
-                <div className="max-w-2xl space-y-4 pb-6">
-                  {/* Picker & Tray Behaviour */}
-                  <div className="liquid-surface rounded-2xl p-5 space-y-4">
-                    <h2 className="text-sm font-semibold text-white">Picker and Tray Behaviour</h2>
+                <div className="max-w-2xl space-y-5 pb-6">
+                  {/* Picker & Tray */}
+                  <div className="liquid-surface rounded-2xl p-5 space-y-5">
+                    <h2 className="text-sm font-semibold tracking-tight text-white">
+                      Picker &amp; Tray
+                    </h2>
 
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <label className="block space-y-1.5 text-xs">
-                        <span className="text-white/70">Global Shortcut</span>
-                        <input
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                      <div>
+                        <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                          Global Shortcut
+                        </span>
+                        <ShortcutRecorder
                           value={settings.shortcut}
-                          onChange={(e) =>
-                            setSettings({ ...settings, shortcut: e.target.value })
-                          }
-                          className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs font-medium text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                          onConfirm={(next) => {
+                            const updated = { ...settings, shortcut: next };
+                            handleSaveSettings(updated);
+                          }}
                         />
-                      </label>
+                      </div>
 
-                      <div className="space-y-1.5 text-xs">
-                        <span className="block text-white/70">Default Paste Format</span>
+                      <div>
+                        <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                          Paste Format
+                        </span>
                         <LiquidSelect
                           value={settings.pasteMode}
                           options={PASTE_MODE_OPTIONS}
@@ -809,19 +823,19 @@ export function App() {
                       </div>
                     </div>
 
-                    <div className="space-y-1 pt-1">
+                    <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
                       <LiquidToggle
                         checked={settings.autoPaste}
                         onChange={(val) => setSettings({ ...settings, autoPaste: val })}
-                        label="Auto-paste after selecting in Quick Picker"
-                        description="Restores your previous app and sends Ctrl+V automatically"
+                        label="Auto-paste on select"
+                        description="Restores previous window and pastes immediately"
                       />
 
                       <LiquidToggle
                         checked={settings.closeToTray}
                         onChange={(val) => setSettings({ ...settings, closeToTray: val })}
-                        label="Minimize to System Tray on Close"
-                        description="Keeps Quick Picker shortcut active in the background when closing the window"
+                        label="Close to system tray"
+                        description="Keeps Quick Picker active in background"
                       />
 
                       <LiquidToggle
@@ -829,50 +843,57 @@ export function App() {
                         onChange={(val) =>
                           setSettings({ ...settings, alwaysAnimateGrid: val })
                         }
-                        label="Always animate all grid previews"
-                        description="Plays every visible reaction at once (higher CPU/RAM usage)"
+                        label="Animate all grid tiles"
+                        description="Plays visible previews continuously"
                       />
                     </div>
                   </div>
 
                   {/* KLIPY API */}
-                  <div className="liquid-surface rounded-2xl p-5 space-y-3.5">
+                  <div className="liquid-surface rounded-2xl p-5 space-y-4">
                     <div className="flex items-center justify-between">
-                      <h2 className="text-sm font-semibold text-white">KLIPY Discovery API</h2>
+                      <h2 className="text-sm font-semibold tracking-tight text-white">
+                        KLIPY API
+                      </h2>
                       <span className="text-[11px] text-white/45">
-                        Auto-saved in local backup
+                        Included in backups
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <input
-                          type={showApiKey ? "text" : "password"}
-                          value={settings.klipyApiKey}
-                          onChange={(e) =>
-                            setSettings({ ...settings, klipyApiKey: e.target.value })
-                          }
-                          placeholder="Paste free KLIPY developer key..."
-                          className="w-full rounded-xl liquid-pill py-2 pl-3.5 pr-10 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
-                        />
-                        <button
+                    <div>
+                      <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                        API Key (klipy.com)
+                      </span>
+                      <div className="flex items-center gap-2.5">
+                        <div className="relative flex-1">
+                          <input
+                            type={showApiKey ? "text" : "password"}
+                            value={settings.klipyApiKey}
+                            onChange={(e) =>
+                              setSettings({ ...settings, klipyApiKey: e.target.value })
+                            }
+                            placeholder="Paste KLIPY key..."
+                            className="h-9 w-full rounded-xl liquid-pill pl-3.5 pr-10 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowApiKey((v) => !v)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/50 hover:text-white"
+                          >
+                            {showApiKey ? <EyeSlash size={15} /> : <Eye size={15} />}
+                          </button>
+                        </div>
+                        <motion.button
                           type="button"
-                          onClick={() => setShowApiKey((v) => !v)}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/50 hover:text-white"
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.96 }}
+                          onClick={handleTestKlipyKey}
+                          disabled={testingKey}
+                          className="h-9 rounded-xl liquid-pill px-4 text-xs font-medium text-violet-200 hover:bg-white/10 disabled:opacity-50"
                         >
-                          {showApiKey ? <EyeSlash size={15} /> : <Eye size={15} />}
-                        </button>
+                          {testingKey ? "Checking..." : "Verify"}
+                        </motion.button>
                       </div>
-                      <motion.button
-                        type="button"
-                        whileHover={{ scale: 1.03 }}
-                        whileTap={{ scale: 0.96 }}
-                        onClick={handleTestKlipyKey}
-                        disabled={testingKey}
-                        className="rounded-xl liquid-pill px-3.5 py-2 text-xs font-medium text-violet-200 hover:bg-white/10 disabled:opacity-50"
-                      >
-                        {testingKey ? "Checking..." : "Test Key"}
-                      </motion.button>
                     </div>
 
                     <div className="pt-1">
@@ -880,7 +901,7 @@ export function App() {
                         type="button"
                         whileHover={{ scale: 1.02 }}
                         whileTap={{ scale: 0.97 }}
-                        onClick={handleSaveSettings}
+                        onClick={() => handleSaveSettings()}
                         className="rounded-full liquid-pill-active px-5 py-2 text-xs font-semibold text-white"
                       >
                         Save Settings
@@ -888,24 +909,24 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Automatic Local Backup, Export & Restore, Factory Reset */}
+                  {/* Backup & Reset */}
                   <div className="liquid-surface rounded-2xl p-5 space-y-4">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck size={18} weight="duotone" className="text-emerald-300" />
-                        <h2 className="text-sm font-semibold text-white">
-                          Backup, Restore and Reset
+                        <ShieldCheck size={17} weight="duotone" className="text-emerald-300" />
+                        <h2 className="text-sm font-semibold tracking-tight text-white">
+                          Backup &amp; Reset
                         </h2>
                       </div>
                       {backupInfo?.lastAutoBackup && (
-                        <span className="text-[11px] text-white/50">
-                          Auto-backup: {new Date(backupInfo.lastAutoBackup).toLocaleString()}
+                        <span className="text-[11px] text-white/45">
+                          Last snapshot: {new Date(backupInfo.lastAutoBackup).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </span>
                       )}
                     </div>
 
                     <p className="text-xs leading-relaxed text-white/55">
-                      Mimora automatically keeps a local snapshot of your library, favourites, collections, tags, and KLIPY API key. Export a portable ZIP archive anytime to restore after a factory reset or on another PC.
+                      Local snapshots save automatically. Export a portable ZIP to restore your library, collections, and API key anytime.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -917,7 +938,7 @@ export function App() {
                         className="flex items-center gap-1.5 rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white"
                       >
                         <CloudArrowDown size={15} weight="duotone" />
-                        Export Full Backup (.zip)
+                        Export ZIP
                       </motion.button>
 
                       <motion.button
@@ -928,7 +949,7 @@ export function App() {
                         className="flex items-center gap-1.5 rounded-full liquid-pill px-4 py-2 text-xs font-semibold text-white/90 hover:bg-white/10"
                       >
                         <CloudArrowUp size={15} weight="duotone" />
-                        Restore Backup
+                        Restore
                       </motion.button>
 
                       <motion.button
@@ -1065,18 +1086,22 @@ export function App() {
                   </button>
                 </div>
 
-                <label className="block space-y-1 text-xs">
-                  <span className="text-white/70">Title</span>
+                <div>
+                  <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                    Title
+                  </span>
                   <input
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
-                    className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                    className="h-9 w-full rounded-xl liquid-pill px-3.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                   />
-                </label>
+                </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1 text-xs">
-                    <span className="block text-white/70">Category</span>
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div>
+                    <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                      Category
+                    </span>
                     <LiquidSelect
                       value={editUniverse}
                       options={[
@@ -1087,8 +1112,10 @@ export function App() {
                     />
                   </div>
 
-                  <div className="space-y-1 text-xs">
-                    <span className="block text-white/70">Vibe</span>
+                  <div>
+                    <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                      Vibe
+                    </span>
                     <LiquidSelect
                       value={editVibe}
                       options={VIBES.map((v) => ({ value: v.id, label: v.label }))}
@@ -1098,8 +1125,10 @@ export function App() {
                 </div>
 
                 {collections.length > 0 && (
-                  <div className="space-y-1 text-xs">
-                    <span className="block text-white/70">Add to Collection Pack</span>
+                  <div>
+                    <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                      Collection Pack
+                    </span>
                     <LiquidSelect
                       value={editCollectionId}
                       options={[
@@ -1111,14 +1140,16 @@ export function App() {
                   </div>
                 )}
 
-                <label className="block space-y-1 text-xs">
-                  <span className="text-white/70">Tags (comma separated)</span>
+                <div>
+                  <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                    Tags (comma separated)
+                  </span>
                   <input
                     value={editTags}
                     onChange={(e) => setEditTags(e.target.value)}
-                    className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                    className="h-9 w-full rounded-xl liquid-pill px-3.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                   />
-                </label>
+                </div>
 
                 <div className="flex items-center justify-between pt-2">
                   <button
