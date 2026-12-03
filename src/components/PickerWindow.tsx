@@ -24,6 +24,7 @@ import {
   useKlipyGif,
 } from "../api";
 import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
+import poweredByKlipy from "../assets/powered-by-klipy.svg";
 import type {
   AppSettings,
   ExternalGifResult,
@@ -364,8 +365,8 @@ export function PickerWindow() {
             )}
 
             {scope === "discover" && (
-              <span className="rounded-full liquid-bar px-2.5 py-1 text-[10px] font-medium text-white/60">
-                Powered by KLIPY
+              <span className="inline-flex items-center rounded-full liquid-bar px-2.5 py-1">
+                <img src={poweredByKlipy} alt="Powered by KLIPY" className="block h-3 w-auto" />
               </span>
             )}
           </div>

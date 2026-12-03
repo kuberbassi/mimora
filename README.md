@@ -38,7 +38,7 @@
 | Shortcut | Action |
 | :--- | :--- |
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | Toggle floating Quick Picker |
-| <kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> | Cycle scopes (`All`, `Local`, `Favs`, `Recent`, `Discover`) |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> | Cycle scopes (`Library`, `Local`, `Favs`, `Recent`, `Discover`) |
 | <kbd>Arrow Keys</kbd> | Navigate grid |
 | <kbd>Enter</kbd> | Copy &amp; auto-paste into previous window |
 | <kbd>Esc</kbd> | Clear search or hide Quick Picker |
@@ -63,3 +63,15 @@ Create a Windows production installer:
 ```bash
 npm run tauri build
 ```
+
+<br />
+
+<div align="center">
+  <a href="https://klipy.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="src/assets/powered-by-klipy.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="src/assets/powered-by-klipy-lightbg.svg" />
+      <img src="src/assets/powered-by-klipy-lightbg.svg" height="22" alt="Powered by KLIPY" />
+    </picture>
+  </a>
+</div>

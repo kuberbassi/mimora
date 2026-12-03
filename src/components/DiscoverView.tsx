@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Check, Copy, Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useKlipyGif } from "../api";
+import poweredByKlipy from "../assets/powered-by-klipy.svg";
 import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
 import type { ExternalGifResult } from "../types";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
@@ -71,10 +72,10 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <span className="text-[11px] text-white/45">Click to copy • Star to save</span>
-          <span className="rounded-full liquid-bar px-3 py-1 text-[11px] font-medium text-white/70">
-            Powered by KLIPY
+          <span className="inline-flex items-center rounded-full liquid-bar px-3 py-1.5">
+            <img src={poweredByKlipy} alt="Powered by KLIPY" className="block h-3.5 w-auto" />
           </span>
         </div>
       </div>
