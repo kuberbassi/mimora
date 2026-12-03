@@ -42,13 +42,9 @@ impl TenorRef {
     pub fn tiny_gif(&self) -> String {
         self.url("AAAAM", "gif")
     }
-    /// 200px static poster frame.
-    pub fn poster(&self) -> String {
-        self.url("AAAAF", "png")
-    }
-    /// Crisp animated WebP (~300KB) for smooth 120Hz grid playback.
-    pub fn grid_webp(&self) -> String {
-        self.url("AAAA1", "webp")
+    /// 480px HD static poster frame.
+    pub fn poster_hd(&self) -> String {
+        self.url("AAAAe", "png")
     }
     /// MP4 clip for WhatsApp / Telegram looping GIF upload.
     pub fn mp4(&self) -> String {

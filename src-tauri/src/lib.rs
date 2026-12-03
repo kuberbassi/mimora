@@ -565,31 +565,32 @@ fn register_shortcut(
 }
 
 async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path, job: MediaJob) {
-    let poster_dest = db.media_dir.join("posters").join(format!("{}.png", job.id));
-    let preview_dest = db.media_dir.join("previews").join(format!("{}_hd.webp", job.id));
+    let poster_dest = db.media_dir.join("posters").join(format!("{}_hd.png", job.id));
+    let gif_dest = db.media_dir.join("gifs").join(format!("{}.gif", job.id));
 
     let mut poster_out: Option<String> = poster_dest
         .is_file()
         .then(|| poster_dest.to_string_lossy().to_string());
-    let mut preview_out: Option<String> = preview_dest
+    let mut gif_out: Option<String> = gif_dest
         .is_file()
-        .then(|| preview_dest.to_string_lossy().to_string());
+        .then(|| gif_dest.to_string_lossy().to_string());
 
     if let Some(src) = &job.source_url {
         if let Some(tref) = TenorRef::parse(src) {
             if poster_out.is_none()
-                && media::download(http, &tref.poster(), &poster_dest)
+                && media::download(http, &tref.poster_hd(), &poster_dest)
                     .await
                     .is_ok()
             {
                 poster_out = Some(poster_dest.to_string_lossy().to_string());
             }
-            if preview_out.is_none()
-                && media::download(http, &tref.grid_webp(), &preview_dest)
-                    .await
-                    .is_ok()
-            {
-                preview_out = Some(preview_dest.to_string_lossy().to_string());
+            if gif_out.is_none() {
+                for url in [tref.medium_gif(), tref.tiny_gif()] {
+                    if media::download(http, &url, &gif_dest).await.is_ok() {
+                        gif_out = Some(gif_dest.to_string_lossy().to_string());
+                        break;
+                    }
+                }
             }
         }
     }
@@ -602,7 +603,7 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     }
 
     // Offline FFmpeg fallback for local-only videos without Tenor source
-    if (poster_out.is_none() || preview_out.is_none()) && job.mime_type.starts_with("video/") {
+    if (poster_out.is_none() || gif_out.is_none()) && job.mime_type.starts_with("video/") {
         if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(app_data_dir) {
             let src = PathBuf::from(&job.local_path);
             if poster_out.is_none() {
@@ -617,20 +618,24 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
                     poster_out = Some(poster_dest.to_string_lossy().to_string());
                 }
             }
-            if preview_out.is_none() {
-                let p_c = preview_dest.clone();
-                if tokio::task::spawn_blocking(move || ffmpeg::make_video_webp(&ff, &src, &p_c))
+            if gif_out.is_none() {
+                let g_c = gif_dest.clone();
+                if tokio::task::spawn_blocking(move || ffmpeg::convert_to_gif(&ff, &src, &g_c))
                     .await
                     .map(|r| r.is_ok())
                     .unwrap_or(false)
                 {
-                    preview_out = Some(preview_dest.to_string_lossy().to_string());
+                    gif_out = Some(gif_dest.to_string_lossy().to_string());
                 }
             }
         }
     }
 
-    let state = if poster_out.is_some() || preview_out.is_some() {
+    if let Some(ref gpath) = gif_out {
+        let _ = db.set_gif_path(&job.id, gpath);
+    }
+
+    let state = if poster_out.is_some() || gif_out.is_some() {
         1
     } else {
         2
@@ -641,7 +646,7 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     let _ = db.set_media(
         &job.id,
         poster_out.as_deref(),
-        preview_out.as_deref(),
+        gif_out.as_deref(),
         phash.as_deref(),
         state,
     );
@@ -655,9 +660,9 @@ fn spawn_media_worker(
     notify: Arc<Notify>,
 ) {
     tauri::async_runtime::spawn(async move {
-        let sem = Arc::new(tokio::sync::Semaphore::new(6));
+        let sem = Arc::new(tokio::sync::Semaphore::new(10));
         loop {
-            let jobs = db.pending_media(24).unwrap_or_default();
+            let jobs = db.pending_media(16).unwrap_or_default();
             if jobs.is_empty() {
                 notify.notified().await;
                 continue;

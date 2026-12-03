@@ -90,7 +90,7 @@ type NavSection =
   | "discover"
   | "settings";
 
-const PAGE_SIZE = 40;
+const PAGE_SIZE = 60;
 
 const PASTE_MODE_OPTIONS = [
   {
@@ -137,7 +137,7 @@ export function App() {
     closeToTray: true,
     pasteMode: "smart",
     klipyApiKey: "",
-    alwaysAnimateGrid: false,
+    alwaysAnimateGrid: true,
   });
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({
@@ -947,8 +947,8 @@ export function App() {
                         onChange={(val) =>
                           setSettings({ ...settings, alwaysAnimateGrid: val })
                         }
-                        label="Full HD video playback in grid"
-                        description="Runs local HD video decoders on all visible tiles"
+                        label="Animate grid previews"
+                        description="Plays crisp GIFs smoothly like Discover (turn off for static posters)"
                       />
                     </div>
                   </div>

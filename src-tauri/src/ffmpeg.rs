@@ -181,32 +181,6 @@ pub fn make_video_poster(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), S
     let d = dest.to_string_lossy();
     run_ffmpeg(
         ffmpeg,
-        &["-y", "-i", &s, "-frames:v", "1", "-vf", "scale='min(320,iw)':-1", &d],
-    )
-}
-
-pub fn make_video_webp(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), String> {
-    if let Some(p) = dest.parent() {
-        fs::create_dir_all(p).map_err(|e| e.to_string())?;
-    }
-    let s = src.to_string_lossy();
-    let d = dest.to_string_lossy();
-    run_ffmpeg(
-        ffmpeg,
-        &[
-            "-y",
-            "-i",
-            &s,
-            "-vcodec",
-            "libwebp",
-            "-loop",
-            "0",
-            "-q:v",
-            "68",
-            "-an",
-            "-vf",
-            "fps=16,scale='min(360,iw)':-1",
-            &d,
-        ],
+        &["-y", "-i", &s, "-frames:v", "1", "-vf", "scale='min(480,iw)':-1", &d],
     )
 }

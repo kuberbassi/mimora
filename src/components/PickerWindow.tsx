@@ -29,7 +29,7 @@ import { MediaTile } from "./MediaTile";
 import { VibeIcon } from "./VibeIcon";
 
 type QuickScope = "all" | "local" | "favorites" | "recent" | "discover";
-const PICKER_PAGE = 48;
+const PICKER_PAGE = 60;
 const SCOPES: QuickScope[] = ["all", "local", "favorites", "recent", "discover"];
 
 export function PickerWindow() {

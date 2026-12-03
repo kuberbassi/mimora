@@ -99,6 +99,8 @@
 
 .liquid-card {
   contain: layout paint style;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.075) 0%,

@@ -100,7 +100,7 @@ impl Default for AppSettings {
             close_to_tray: true,
             paste_mode: "smart".to_string(),
             klipy_api_key: String::new(),
-            always_animate_grid: false,
+            always_animate_grid: true,
         }
     }
 }
@@ -261,6 +261,23 @@ impl Database {
              CREATE INDEX IF NOT EXISTS idx_gif_tags_gif ON gif_tags(gif_id);",
         )
         .map_err(|e| e.to_string())?;
+
+        // One-time upgrade so older low-res 200px/WebP thumbnails upgrade cleanly to crisp medium GIFs
+        let media_ver: Option<String> = conn
+            .query_row("SELECT value FROM settings WHERE key = 'media_quality_v2'", [], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if media_ver.as_deref() != Some("1") {
+            let _ = conn.execute(
+                "UPDATE gifs SET media_state = 0, poster_path = NULL, preview_path = NULL",
+                [],
+            );
+            let _ = conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('media_quality_v2', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = '1'",
+                [],
+            );
+        }
 
         let db = Self {
             conn: Mutex::new(conn),
@@ -678,10 +695,12 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, local_path, mime_type, source_url FROM gifs
-                 WHERE media_state = 0
-                    OR (preview_path IS NULL AND source_url IS NOT NULL AND media_state = 1)
-                 ORDER BY use_count DESC, created_at DESC LIMIT ?1",
+                "SELECT g.id, g.local_path, g.mime_type, g.source_url FROM gifs g
+                 LEFT JOIN favorites f ON f.gif_id = g.id
+                 WHERE g.media_state = 0
+                    OR (g.gif_path IS NULL AND g.source_url IS NOT NULL AND g.media_state = 1)
+                 ORDER BY (f.gif_id IS NOT NULL) DESC, g.use_count DESC, g.created_at DESC
+                 LIMIT ?1",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt

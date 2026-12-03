@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { Check, Copy, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
@@ -19,10 +19,10 @@ interface MediaTileProps {
   onRemoveFromCollection?: (item: GifItem) => void;
 }
 
-export function MediaTile({
+export const MediaTile = memo(function MediaTile({
   item,
   selected = false,
-  alwaysAnimate = false,
+  alwaysAnimate = true,
   compact = false,
   onUse,
   onCopyLink,
@@ -32,53 +32,23 @@ export function MediaTile({
 }: MediaTileProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [inView, setInView] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [imgLoaded, setImgLoaded] = useState(false);
-  const [videoReady, setVideoReady] = useState(false);
 
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
 
   const isVideo = item.mimeType.startsWith("video/");
-  const isInteracting = hovered || selected;
   const vibeMeta = VIBES.find((v) => v.id === item.primaryVibe);
 
   const posterSrc = item.posterPath ? mediaUrl(item.posterPath) : null;
-  const previewSrc = item.previewPath ? mediaUrl(item.previewPath) : null;
+  const gifSrc = item.gifPath ? mediaUrl(item.gifPath) : null;
   const rawSrc = mediaUrl(item.localPath);
-
-  // Live viewport tracking: animate lightweight WebP/GIF when visible, pause when scrolled off-screen
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        setInView(Boolean(entries[0]?.isIntersecting));
-      },
-      { rootMargin: "120px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     if (selected && containerRef.current) {
       containerRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }, [selected]);
-
-  useEffect(() => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    if (isInteracting || (alwaysAnimate && inView)) {
-      vid.play().catch(() => {});
-    } else {
-      vid.pause();
-      setVideoReady(false);
-    }
-  }, [isInteracting, alwaysAnimate, inView]);
 
   useEffect(() => {
     return () => {
@@ -90,6 +60,19 @@ export function MediaTile({
       }
     };
   }, []);
+
+  const handleMouseEnter = () => {
+    if (videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
+  };
+
+  const handleMouseLeave = () => {
+    dragOriginRef.current = null;
+    if (videoRef.current && !selected) {
+      videoRef.current.pause();
+    }
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -131,14 +114,12 @@ export function MediaTile({
     setTimeout(() => setCopied(false), 850);
   };
 
-  // Visible tiles play smooth animated WebP (AAAA1) or native GIF just like Discover; off-screen revert to poster
-  const activeImgSrc = inView
-    ? previewSrc ?? posterSrc ?? (!isVideo ? rawSrc : null)
+  // Identical to DiscoverView: render a single crisp animated <img> (medium GIF) when animate is enabled!
+  const imgSrc = alwaysAnimate
+    ? gifSrc ?? (!isVideo ? rawSrc : posterSrc)
     : posterSrc ?? (!isVideo ? rawSrc : null);
 
-  // Hover or selection plays crisp 720p+ local HD video overlay
-  const mountHdVideo =
-    inView && isVideo && (isInteracting || (alwaysAnimate && !previewSrc) || !activeImgSrc);
+  const showVideoFallback = !imgSrc && isVideo;
 
   return (
     <div
@@ -146,11 +127,8 @@ export function MediaTile({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
-        dragOriginRef.current = null;
-      }}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       onClick={handleClick}
       className={`group relative w-full overflow-hidden rounded-2xl cursor-pointer liquid-card ${
         compact ? "aspect-square" : "aspect-[4/3]"
@@ -160,44 +138,26 @@ export function MediaTile({
           : ""
       }`}
     >
-      {!inView && !posterSrc ? (
-        <div className="h-full w-full bg-white/[0.03]" />
+      {imgSrc ? (
+        <img
+          src={imgSrc}
+          alt={item.title}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-cover"
+        />
+      ) : showVideoFallback ? (
+        <video
+          ref={videoRef}
+          src={rawSrc}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          className="h-full w-full object-cover"
+        />
       ) : (
-        <>
-          {activeImgSrc && (
-            <img
-              src={activeImgSrc}
-              alt={item.title}
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setImgLoaded(true)}
-              className={`h-full w-full object-cover transition-opacity duration-200 ${
-                imgLoaded ? "opacity-100" : "opacity-0"
-              }`}
-            />
-          )}
-
-          {mountHdVideo && (
-            <video
-              ref={videoRef}
-              src={rawSrc}
-              muted
-              loop
-              autoPlay={isInteracting || alwaysAnimate}
-              playsInline
-              preload={isInteracting ? "auto" : "metadata"}
-              onCanPlay={() => setVideoReady(true)}
-              onLoadedData={() => setVideoReady(true)}
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-150 ${
-                (isInteracting || !activeImgSrc) && videoReady ? "opacity-100" : "opacity-0"
-              }`}
-            />
-          )}
-
-          {!imgLoaded && !videoReady && (
-            <div className="absolute inset-0 animate-pulse bg-white/[0.04]" />
-          )}
-        </>
+        <div className="h-full w-full animate-pulse bg-white/[0.04]" />
       )}
 
       {/* Corner controls */}
@@ -302,4 +262,4 @@ export function MediaTile({
       )}
     </div>
   );
-}
+});
