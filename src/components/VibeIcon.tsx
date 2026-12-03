@@ -1,0 +1,63 @@
+import {
+  CloudRain,
+  Eye,
+  FilmStrip,
+  Fire,
+  HandWaving,
+  Heart,
+  Lightning,
+  SmileyWink,
+  SquaresFour,
+  Tag,
+  VideoCamera,
+} from "@phosphor-icons/react";
+
+export function VibeIcon({
+  vibe,
+  size = 14,
+  weight = "duotone",
+}: {
+  vibe: string;
+  size?: number;
+  weight?: "regular" | "bold" | "duotone" | "fill";
+}) {
+  switch (vibe) {
+    case "laugh":
+      return <SmileyWink size={size} weight={weight} />;
+    case "hype":
+      return <Fire size={size} weight={weight} />;
+    case "sarcasm":
+      return <Eye size={size} weight={weight} />;
+    case "shock":
+      return <Lightning size={size} weight={weight} />;
+    case "sad":
+      return <CloudRain size={size} weight={weight} />;
+    case "love":
+      return <Heart size={size} weight={weight} />;
+    case "reply":
+      return <HandWaving size={size} weight={weight} />;
+    case "general":
+      return <Tag size={size} weight={weight} />;
+    default:
+      return <SquaresFour size={size} weight={weight} />;
+  }
+}
+
+export function UniverseIcon({
+  universe,
+  size = 14,
+  weight = "duotone",
+}: {
+  universe: string;
+  size?: number;
+  weight?: "regular" | "bold" | "duotone" | "fill";
+}) {
+  switch (universe) {
+    case "anime_cartoon":
+      return <FilmStrip size={size} weight={weight} />;
+    case "live_meme":
+      return <VideoCamera size={size} weight={weight} />;
+    default:
+      return <SquaresFour size={size} weight={weight} />;
+  }
+}

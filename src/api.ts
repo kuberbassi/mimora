@@ -1,0 +1,122 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type {
+  AppSettings,
+  CategoryCounts,
+  Collection,
+  ExternalGifResult,
+  GifItem,
+  ImportSummary,
+} from "./types";
+
+export function mediaUrl(localPath: string): string {
+  return convertFileSrc(localPath);
+}
+
+export async function listGifs(params: {
+  query?: string;
+  universe?: string;
+  vibe?: string;
+  favoritesOnly?: boolean;
+  recentOnly?: boolean;
+  collectionId?: string;
+}): Promise<GifItem[]> {
+  return invoke("list_gifs", {
+    query: params.query ?? null,
+    universe: params.universe ?? null,
+    vibe: params.vibe ?? null,
+    favoritesOnly: params.favoritesOnly ?? false,
+    recentOnly: params.recentOnly ?? false,
+    collectionId: params.collectionId ?? null,
+  });
+}
+
+export async function getCategoryCounts(universe?: string): Promise<CategoryCounts> {
+  return invoke("get_category_counts", { universe: universe ?? null });
+}
+
+export async function toggleFavorite(gifId: string): Promise<boolean> {
+  return invoke("toggle_favorite", { gifId });
+}
+
+export async function updateGifMetadata(
+  gifId: string,
+  title: string,
+  universe: string,
+  primaryVibe: string,
+  tags: string[]
+): Promise<void> {
+  return invoke("update_gif_metadata", {
+    gifId,
+    title,
+    universe,
+    primaryVibe,
+    tags,
+  });
+}
+
+export async function deleteGif(gifId: string): Promise<void> {
+  return invoke("delete_gif", { gifId });
+}
+
+export async function importFolder(
+  folderPath: string,
+  copyToLibrary = false
+): Promise<ImportSummary> {
+  return invoke("import_folder", { folderPath, copyToLibrary });
+}
+
+export async function importFiles(filePaths: string[]): Promise<ImportSummary> {
+  return invoke("import_files", { filePaths });
+}
+
+export async function copyAndUseGif(
+  gifId: string,
+  fromPicker = false
+): Promise<string> {
+  return invoke("copy_and_use_gif", { gifId, fromPicker });
+}
+
+export async function hidePicker(): Promise<void> {
+  return invoke("hide_picker");
+}
+
+export async function showPicker(): Promise<void> {
+  return invoke("show_picker");
+}
+
+export async function listCollections(): Promise<Collection[]> {
+  return invoke("list_collections");
+}
+
+export async function createCollection(
+  name: string,
+  description?: string
+): Promise<Collection> {
+  return invoke("create_collection", { name, description: description ?? "" });
+}
+
+export async function addToCollection(
+  collectionId: string,
+  gifId: string
+): Promise<void> {
+  return invoke("add_to_collection", { collectionId, gifId });
+}
+
+export async function getSettings(): Promise<AppSettings> {
+  return invoke("get_settings");
+}
+
+export async function saveSettings(settings: AppSettings): Promise<void> {
+  return invoke("save_settings", { settings });
+}
+
+export async function searchExternalGifs(
+  provider: "klipy" | "giphy",
+  query: string
+): Promise<ExternalGifResult[]> {
+  return invoke("search_external_gifs", { provider, query });
+}
+
+export async function saveExternalGif(item: ExternalGifResult): Promise<boolean> {
+  return invoke("save_external_gif", { item });
+}

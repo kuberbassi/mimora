@@ -1,0 +1,95 @@
+export type UniverseId = "all" | "anime_cartoon" | "live_meme";
+
+export type VibeId =
+  | "all"
+  | "laugh"
+  | "hype"
+  | "sarcasm"
+  | "shock"
+  | "sad"
+  | "love"
+  | "reply"
+  | "general";
+
+export type PasteMode = "smart" | "link" | "file";
+
+export interface VibeMeta {
+  id: Exclude<VibeId, "all">;
+  label: string;
+}
+
+export const VIBES: VibeMeta[] = [
+  { id: "laugh", label: "Laugh" },
+  { id: "hype", label: "Hype" },
+  { id: "sarcasm", label: "Shade" },
+  { id: "shock", label: "Shock" },
+  { id: "sad", label: "Sad" },
+  { id: "love", label: "Love" },
+  { id: "reply", label: "Reply" },
+  { id: "general", label: "General" },
+];
+
+export interface GifItem {
+  id: string;
+  title: string;
+  filename: string;
+  localPath: string;
+  mimeType: string;
+  universe: string;
+  primaryVibe: string;
+  tags: string[];
+  isFavorite: boolean;
+  useCount: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  sourceProvider: string | null;
+  sourceUrl: string | null;
+  shareUrl: string | null;
+  posterPath: string | null;
+  previewPath: string | null;
+  gifPath: string | null;
+}
+
+export interface VibeCount {
+  vibe: string;
+  count: number;
+}
+
+export interface CategoryCounts {
+  total: number;
+  animeCartoon: number;
+  liveMeme: number;
+  vibes: VibeCount[];
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  description: string;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface ImportSummary {
+  imported: number;
+  duplicates: number;
+  failed: number;
+}
+
+export interface AppSettings {
+  shortcut: string;
+  autoPaste: boolean;
+  pasteMode: PasteMode;
+  klipyApiKey: string;
+  giphyApiKey: string;
+  alwaysAnimateGrid: boolean;
+}
+
+export interface ExternalGifResult {
+  id: string;
+  provider: string;
+  title: string;
+  previewUrl: string;
+  downloadUrl: string;
+  tags: string[];
+}
