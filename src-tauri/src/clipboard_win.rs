@@ -14,6 +14,16 @@ impl ForegroundTarget {
             || self.process.to_lowercase().starts_with("discord")
             || self.title.to_lowercase().contains("discord")
     }
+
+    /// WhatsApp or Telegram desktop / browser tab (needs MP4 so it is not sent as a static image).
+    pub fn is_whatsapp_or_telegram(&self) -> bool {
+        let p = self.process.to_lowercase();
+        let t = self.title.to_lowercase();
+        p.contains("whatsapp")
+            || p.contains("telegram")
+            || t.contains("whatsapp")
+            || t.contains("telegram")
+    }
 }
 
 #[cfg(windows)]

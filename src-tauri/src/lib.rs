@@ -5,7 +5,7 @@ mod media;
 mod providers;
 
 use clipboard_win::ForegroundTarget;
-use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob};
+use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob, SearchResponse};
 use media::TenorRef;
 use providers::{ExternalGifResult, ExternalSearchResponse};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,7 @@ pub struct AppState {
 }
 
 #[tauri::command]
-fn list_gifs(
+fn search_gifs(
     state: State<'_, AppState>,
     query: Option<String>,
     universe: Option<String>,
@@ -35,8 +35,8 @@ fn list_gifs(
     favorites_only: Option<bool>,
     recent_only: Option<bool>,
     collection_id: Option<String>,
-) -> Result<Vec<GifItem>, String> {
-    state.db.list_gifs(
+) -> Result<SearchResponse, String> {
+    state.db.search_gifs(
         query.as_deref(),
         universe.as_deref(),
         vibe.as_deref(),
@@ -122,6 +122,7 @@ async fn copy_and_use_gif(
     state: State<'_, AppState>,
     gif_id: String,
     from_picker: Option<bool>,
+    explicit_mode: Option<String>,
 ) -> Result<String, String> {
     let item = state.db.get_gif(&gif_id)?;
     let settings = state.db.get_settings().unwrap_or_default();
@@ -131,21 +132,19 @@ async fn copy_and_use_gif(
         .map(|t| t.clone())
         .unwrap_or_default();
     let is_picker = from_picker.unwrap_or(false);
+    let mode = explicit_mode.as_deref().unwrap_or(settings.paste_mode.as_str());
 
-    let prefer_link = match settings.paste_mode.as_str() {
-        "link" => item.share_url.is_some(),
-        "file" => false,
-        _ => {
-            // Smart mode: Discord desktop/web embeds Tenor/Giphy/KLIPY GIF URLs natively inline.
-            // If triggered from Quick Picker while Discord is focused, paste the share URL.
-            is_picker && target.is_discord() && item.share_url.is_some()
-        }
-    };
-
-    let outcome = if prefer_link {
+    let outcome = if (mode == "link" && item.share_url.is_some())
+        || (mode == "smart" && is_picker && target.is_discord() && item.share_url.is_some())
+    {
         let link = item.share_url.clone().unwrap();
         clipboard_win::copy_text(&link)?;
         "link".to_string()
+    } else if mode == "mp4" || (mode == "smart" && is_picker && target.is_whatsapp_or_telegram()) {
+        // WhatsApp and Telegram require MP4 for looping GIFs (pasting .gif uploads as a static image)
+        let mp4_file = ensure_mp4_file(&state.db, &state.http, &item).await?;
+        clipboard_win::copy_file(&mp4_file)?;
+        "mp4".to_string()
     } else {
         let gif_file = ensure_gif_file(&state.db, &state.http, &item).await?;
         clipboard_win::copy_file(&gif_file)?;
@@ -170,6 +169,32 @@ async fn copy_and_use_gif(
     }
 
     Ok(outcome)
+}
+
+async fn ensure_mp4_file(
+    db: &Database,
+    http: &reqwest::Client,
+    item: &GifItem,
+) -> Result<String, String> {
+    if item.mime_type == "video/mp4" && Path::new(&item.local_path).is_file() {
+        return Ok(item.local_path.clone());
+    }
+    if let Some(existing) = &item.mp4_path {
+        if Path::new(existing).is_file() {
+            return Ok(existing.clone());
+        }
+    }
+    if let Some(src) = &item.source_url {
+        if let Some(tref) = TenorRef::parse(src) {
+            let dest = db.media_dir.join("mp4s").join(format!("{}.mp4", item.id));
+            if media::download(http, &tref.mp4(), &dest).await.is_ok() {
+                let s = dest.to_string_lossy().to_string();
+                let _ = db.set_mp4_path(&item.id, &s);
+                return Ok(s);
+            }
+        }
+    }
+    Ok(item.local_path.clone())
 }
 
 /// Ensures we have a real .gif file for clipboard CF_HDROP so chat apps never treat it as a video attachment.
@@ -239,6 +264,29 @@ fn add_to_collection(
     gif_id: String,
 ) -> Result<(), String> {
     state.db.add_to_collection(&collection_id, &gif_id)
+}
+
+#[tauri::command]
+fn remove_from_collection(
+    state: State<'_, AppState>,
+    collection_id: String,
+    gif_id: String,
+) -> Result<(), String> {
+    state.db.remove_from_collection(&collection_id, &gif_id)
+}
+
+#[tauri::command]
+fn rename_collection(
+    state: State<'_, AppState>,
+    collection_id: String,
+    name: String,
+) -> Result<(), String> {
+    state.db.rename_collection(&collection_id, &name)
+}
+
+#[tauri::command]
+fn delete_collection(state: State<'_, AppState>, collection_id: String) -> Result<(), String> {
+    state.db.delete_collection(&collection_id)
 }
 
 #[tauri::command]
@@ -427,9 +475,7 @@ pub fn run() {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = window_vibrancy::apply_acrylic(&main_win, Some((10, 6, 26, 165)));
                 }
-                if let Some(picker_win) = app.get_webview_window("picker") {
-                    let _ = window_vibrancy::apply_acrylic(&picker_win, Some((12, 8, 30, 185)));
-                }
+                // Picker stays pure transparent WebView2 so only the squircle glass shape renders with zero rectangular HWND box
             }
 
             let open_main = MenuItem::with_id(app, "open_main", "Open Mimora", true, None::<&str>)?;
@@ -467,7 +513,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            list_gifs,
+            search_gifs,
             get_category_counts,
             toggle_favorite,
             update_gif_metadata,
@@ -480,6 +526,9 @@ pub fn run() {
             list_collections,
             create_collection,
             add_to_collection,
+            remove_from_collection,
+            rename_collection,
+            delete_collection,
             get_settings,
             save_settings,
             search_klipy_gifs,

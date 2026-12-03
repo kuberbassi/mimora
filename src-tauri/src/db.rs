@@ -1,4 +1,4 @@
-use crate::logic_engine::{classify_and_tag, PreparedQuery};
+use crate::logic_engine::{classify_and_tag, suggest_correction, PreparedQuery};
 use crate::media::TenorRef;
 use chrono::Utc;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use uuid::Uuid;
 use walkdir::WalkDir;
 
-const LOGIC_VERSION: &str = "3";
+const LOGIC_VERSION: &str = "4";
 const SIDECAR: &str = "mimora-sources.json";
 const TAG_SEP: char = '\u{1f}';
 
@@ -36,6 +36,14 @@ pub struct GifItem {
     pub poster_path: Option<String>,
     pub preview_path: Option<String>,
     pub gif_path: Option<String>,
+    pub mp4_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResponse {
+    pub items: Vec<GifItem>,
+    pub suggestion: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,13 +118,13 @@ pub struct Database {
 
 const SELECT_COLUMNS: &str = "g.id, g.title, g.filename, g.local_path, g.mime_type, g.universe,
     g.primary_vibe, g.use_count, g.last_used_at, g.created_at, g.source_provider, g.source_url,
-    g.share_url, g.poster_path, g.preview_path, g.gif_path,
+    g.share_url, g.poster_path, g.preview_path, g.gif_path, g.mp4_path,
     CASE WHEN f.gif_id IS NOT NULL THEN 1 ELSE 0 END AS is_fav,
     (SELECT GROUP_CONCAT(t.name, char(31)) FROM gif_tags gt JOIN tags t ON t.id = gt.tag_id
       WHERE gt.gif_id = g.id) AS tag_list";
 
 fn row_to_item(r: &rusqlite::Row) -> rusqlite::Result<GifItem> {
-    let tag_list: Option<String> = r.get(17)?;
+    let tag_list: Option<String> = r.get(18)?;
     let empty_to_none = |v: Option<String>| v.filter(|s| !s.is_empty());
     Ok(GifItem {
         id: r.get(0)?,
@@ -135,7 +143,8 @@ fn row_to_item(r: &rusqlite::Row) -> rusqlite::Result<GifItem> {
         poster_path: empty_to_none(r.get(13)?),
         preview_path: empty_to_none(r.get(14)?),
         gif_path: empty_to_none(r.get(15)?),
-        is_favorite: r.get::<_, i64>(16)? == 1,
+        mp4_path: empty_to_none(r.get(16)?),
+        is_favorite: r.get::<_, i64>(17)? == 1,
         tags: tag_list
             .map(|s| s.split(TAG_SEP).map(|x| x.to_string()).collect())
             .unwrap_or_default(),
@@ -235,6 +244,7 @@ impl Database {
             ("poster_path", "TEXT"),
             ("preview_path", "TEXT"),
             ("gif_path", "TEXT"),
+            ("mp4_path", "TEXT"),
             ("media_state", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             add_column_if_missing(&conn, "gifs", col, ddl)?;
@@ -573,6 +583,49 @@ impl Database {
         Ok(scored.into_iter().map(|(_, it)| it).collect())
     }
 
+    pub fn search_gifs(
+        &self,
+        query: Option<&str>,
+        universe: Option<&str>,
+        vibe: Option<&str>,
+        source_type: Option<&str>,
+        favorites_only: bool,
+        recent_only: bool,
+        collection_id: Option<&str>,
+    ) -> Result<SearchResponse, String> {
+        let items = self.list_gifs(
+            query,
+            universe,
+            vibe,
+            source_type,
+            favorites_only,
+            recent_only,
+            collection_id,
+        )?;
+
+        let suggestion = if let Some(q) = query.map(|s| s.trim()).filter(|s| s.len() >= 3) {
+            if items.len() <= 2 {
+                let vocab: Vec<String> = {
+                    let conn = self.conn.lock().map_err(|e| e.to_string())?;
+                    let mut stmt = conn
+                        .prepare_cached("SELECT name FROM tags")
+                        .map_err(|e| e.to_string())?;
+                    let mapped = stmt
+                        .query_map([], |r| r.get::<_, String>(0))
+                        .map_err(|e| e.to_string())?;
+                    mapped.filter_map(|r| r.ok()).collect()
+                };
+                suggest_correction(q, &vocab)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(SearchResponse { items, suggestion })
+    }
+
     pub fn get_gif(&self, gif_id: &str) -> Result<GifItem, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let sql = format!(
@@ -624,6 +677,13 @@ impl Database {
     pub fn set_gif_path(&self, gif_id: &str, path: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("UPDATE gifs SET gif_path = ?1 WHERE id = ?2", params![path, gif_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn set_mp4_path(&self, gif_id: &str, path: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("UPDATE gifs SET mp4_path = ?1 WHERE id = ?2", params![path, gif_id])
             .map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -782,6 +842,33 @@ impl Database {
             params![collection_id, gif_id, Utc::now().to_rfc3339()],
         )
         .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn remove_from_collection(&self, collection_id: &str, gif_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM collection_items WHERE collection_id = ?1 AND gif_id = ?2",
+            params![collection_id, gif_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn rename_collection(&self, collection_id: &str, name: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE collections SET name = ?1 WHERE id = ?2",
+            params![name.trim(), collection_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_collection(&self, collection_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM collections WHERE id = ?1", params![collection_id])
+            .map_err(|e| e.to_string())?;
         Ok(())
     }
 

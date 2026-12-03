@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import { searchKlipyGifs, starKlipyGif, toggleFavorite } from "../api";
 import type { ExternalGifResult } from "../types";
 
@@ -17,7 +18,6 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Maps KLIPY result id -> local library gif id once starred
   const [starredMap, setStarredMap] = useState<Record<string, string>>({});
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -162,27 +162,35 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
                     className="h-full w-full object-cover"
                   />
 
-                  {/* Discord-style top-right Star button */}
-                  <button
+                  {/* Interactive Discord-style Star button (no ugly browser title popup) */}
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.15, rotate: isStarred ? 0 : 12 }}
+                    whileTap={{ scale: 0.85 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleToggleStar(item);
                     }}
-                    title={isStarred ? "Unstar from Favourites" : "Star to Favourites"}
-                    className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-all ${
+                    aria-label={isStarred ? "Unstar from Favourites" : "Star to Favourites"}
+                    className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-colors duration-200 ${
                       isStarred
-                        ? "bg-amber-400/90 border-amber-200/70 text-black opacity-100 scale-105 shadow-md"
-                        : "bg-black/60 border-white/15 text-white/80 hover:text-amber-300 opacity-0 group-hover:opacity-100"
+                        ? "bg-amber-400 border-amber-200/80 text-black opacity-100 shadow-[0_0_16px_rgba(251,191,36,0.55)]"
+                        : "bg-black/60 border-white/15 text-amber-300/85 hover:text-amber-300 hover:bg-black/80 hover:border-amber-300/50 hover:shadow-[0_0_12px_rgba(251,191,36,0.3)] opacity-0 group-hover:opacity-100"
                     }`}
                   >
                     <Star size={14} weight={isStarred ? "fill" : "bold"} />
-                  </button>
+                  </motion.button>
 
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <p className="truncate text-[11px] font-medium text-white/95">
-                      {item.title}
-                    </p>
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-[11px] font-medium text-white/95">
+                        {item.title}
+                      </p>
+                      <span className="shrink-0 text-[10px] font-medium text-amber-300/90">
+                        {isStarred ? "Starred" : "Star"}
+                      </span>
+                    </div>
                   </div>
                 </div>
               );

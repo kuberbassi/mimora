@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Heart, PencilSimple } from "@phosphor-icons/react";
+import { Check, Copy, Heart, LinkSimple, PencilSimple } from "@phosphor-icons/react";
+import { motion } from "motion/react";
 import { mediaUrl } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
@@ -11,6 +12,7 @@ interface MediaTileProps {
   alwaysAnimate?: boolean;
   compact?: boolean;
   onUse: (item: GifItem) => void;
+  onCopyLink?: (item: GifItem) => void;
   onToggleFavorite?: (item: GifItem) => void;
   onEdit?: (item: GifItem) => void;
 }
@@ -21,6 +23,7 @@ export function MediaTile({
   alwaysAnimate = false,
   compact = false,
   onUse,
+  onCopyLink,
   onToggleFavorite,
   onEdit,
 }: MediaTileProps) {
@@ -72,7 +75,6 @@ export function MediaTile({
     setTimeout(() => setCopied(false), 850);
   };
 
-  // Static poster when idle; full HD local video/GIF overlaid cleanly on hover or select
   const staticImgSrc = posterSrc ?? (!isVideo ? rawSrc : null);
   const mountHdVideo = inView && isVideo && (shouldAnimate || !posterSrc);
 
@@ -143,35 +145,57 @@ export function MediaTile({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1 pointer-events-auto">
-          {onEdit && (
-            <button
+          {onCopyLink && item.shareUrl && (
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.88 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setCopied(true);
+                onCopyLink(item);
+                setTimeout(() => setCopied(false), 850);
+              }}
+              aria-label="Copy native GIF link"
+              className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-violet-200 hover:text-white hover:bg-violet-600/80 border border-white/15"
+            >
+              <LinkSimple size={13} weight="bold" />
+            </motion.button>
+          )}
+          {onEdit && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.88 }}
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit(item);
               }}
+              aria-label="Edit reaction"
               className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-white/85 hover:text-white hover:bg-black/85 border border-white/15"
-              title="Edit reaction details"
             >
               <PencilSimple size={13} weight="bold" />
-            </button>
+            </motion.button>
           )}
           {onToggleFavorite && (
-            <button
+            <motion.button
               type="button"
+              whileHover={{ scale: 1.14 }}
+              whileTap={{ scale: 0.85 }}
+              transition={{ type: "spring", stiffness: 500, damping: 24 }}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleFavorite(item);
               }}
-              className={`rounded-full p-1.5 border border-white/15 transition-all ${
+              aria-label={item.isFavorite ? "Remove favourite" : "Favourite"}
+              className={`rounded-full p-1.5 border transition-colors ${
                 item.isFavorite
-                  ? "bg-rose-500/85 text-white opacity-100"
-                  : "bg-black/65 text-white/80 hover:text-white opacity-0 group-hover:opacity-100"
+                  ? "bg-rose-500 border-rose-300/60 text-white opacity-100 shadow-[0_0_12px_rgba(244,63,94,0.5)]"
+                  : "bg-black/65 border-white/15 text-white/80 hover:text-rose-300 opacity-0 group-hover:opacity-100"
               }`}
-              title={item.isFavorite ? "Remove favourite" : "Favourite"}
             >
               <Heart size={13} weight={item.isFavorite ? "fill" : "bold"} />
-            </button>
+            </motion.button>
           )}
         </div>
       </div>

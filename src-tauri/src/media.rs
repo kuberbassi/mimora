@@ -45,6 +45,10 @@ impl TenorRef {
     pub fn poster(&self) -> String {
         self.url("AAAAF", "png")
     }
+    /// MP4 clip for WhatsApp / Telegram looping GIF upload.
+    pub fn mp4(&self) -> String {
+        self.url("AAAPo", "mp4")
+    }
 }
 
 pub async fn download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<u64, String> {

@@ -14,6 +14,7 @@ import {
   Lightning,
   MagnifyingGlass,
   Minus,
+  PencilSimple,
   Plus,
   SquaresFour,
   Stack,
@@ -26,19 +27,22 @@ import {
   addToCollection,
   copyAndUseGif,
   createCollection,
+  deleteCollection,
   deleteGif,
   getCategoryCounts,
   getSettings,
   importFolder,
   listCollections,
-  listGifs,
+  renameCollection,
   saveSettings,
+  searchGifs,
   showPicker,
   toggleFavorite,
   updateGifMetadata,
 } from "./api";
 import mimoraLogo from "./assets/mimora-squircle.png";
 import { DiscoverView } from "./components/DiscoverView";
+import { LiquidToggle } from "./components/LiquidToggle";
 import { MediaTile } from "./components/MediaTile";
 import { VibeIcon } from "./components/VibeIcon";
 import type {
@@ -70,6 +74,7 @@ export function App() {
   const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [gifs, setGifs] = useState<GifItem[]>([]);
+  const [searchSuggestion, setSearchSuggestion] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [counts, setCounts] = useState<CategoryCounts>({
     total: 0,
@@ -92,24 +97,33 @@ export function App() {
   const [editTags, setEditTags] = useState("");
   const [editCollectionId, setEditCollectionId] = useState("");
   const [newCollectionName, setNewCollectionName] = useState("");
+  const [renamingCollectionId, setRenamingCollectionId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const newColInputRef = useRef<HTMLInputElement | null>(null);
   const appWin = getCurrentWindow();
 
   const hasCategoryFilters = section === "all" || section === "local";
+
+  const showToast = (msg: string) => {
+    setStatusBanner(msg);
+    setTimeout(() => setStatusBanner(null), 2800);
+  };
 
   const refreshLibrary = async (resetPage = true) => {
     try {
       const cols = await listCollections();
       setCollections(cols);
 
-      // Keep Collections clean instead of dumping all items when no pack is selected
       if (section === "collections" && !selectedCollectionId) {
         if (cols.length > 0) {
           setSelectedCollectionId(cols[0].id);
         } else {
           setGifs([]);
+          setSearchSuggestion(null);
         }
         return;
       }
@@ -118,8 +132,8 @@ export function App() {
       const universeFilter =
         hasCategoryFilters && selectedUniverse !== "all" ? selectedUniverse : undefined;
 
-      const [items, catCounts] = await Promise.all([
-        listGifs({
+      const [res, catCounts] = await Promise.all([
+        searchGifs({
           query,
           universe: universeFilter,
           vibe: hasCategoryFilters && selectedVibe !== "all" ? selectedVibe : undefined,
@@ -133,7 +147,8 @@ export function App() {
         }),
         getCategoryCounts(universeFilter, sourceFilter),
       ]);
-      setGifs(items);
+      setGifs(res.items);
+      setSearchSuggestion(res.suggestion);
       setCounts(catCounts);
       if (resetPage) setVisibleLimit(PAGE_SIZE);
     } catch (e) {
@@ -158,6 +173,19 @@ export function App() {
     };
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
+  // Press '/' anywhere outside an input to jump to search
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     const sentinel = loadMoreRef.current;
     if (!sentinel) return;
@@ -172,11 +200,6 @@ export function App() {
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [gifs.length]);
-
-  const showToast = (msg: string) => {
-    setStatusBanner(msg);
-    setTimeout(() => setStatusBanner(null), 2800);
-  };
 
   const handleImportFolder = async () => {
     const selected = await open({ directory: true, multiple: false });
@@ -200,7 +223,7 @@ export function App() {
     setEditUniverse(item.universe || "live_meme");
     setEditVibe(item.primaryVibe || "general");
     setEditTags(item.tags.join(", "));
-    setEditCollectionId("");
+    setEditCollectionId(selectedCollectionId ?? "");
   };
 
   const handleSaveEdit = async () => {
@@ -214,6 +237,7 @@ export function App() {
       await addToCollection(editCollectionId, editingItem.id);
     }
     setEditingItem(null);
+    showToast("Saved changes");
     refreshLibrary(false);
   };
 
@@ -225,10 +249,39 @@ export function App() {
   };
 
   const handleCreateCollection = async () => {
-    if (!newCollectionName.trim()) return;
-    const created = await createCollection(newCollectionName.trim());
-    setNewCollectionName("");
-    setSelectedCollectionId(created.id);
+    const trimmed = newCollectionName.trim();
+    if (!trimmed) {
+      newColInputRef.current?.focus();
+      showToast("Type a collection name first");
+      return;
+    }
+    try {
+      const created = await createCollection(trimmed);
+      setNewCollectionName("");
+      setSelectedCollectionId(created.id);
+      showToast(`Created pack "${created.name}"`);
+      await refreshLibrary(true);
+    } catch (err) {
+      showToast(`Could not create collection: ${String(err)}`);
+    }
+  };
+
+  const handleRenameCollection = async (col: Collection) => {
+    if (!renameValue.trim()) {
+      setRenamingCollectionId(null);
+      return;
+    }
+    await renameCollection(col.id, renameValue.trim());
+    setRenamingCollectionId(null);
+    refreshLibrary(false);
+  };
+
+  const handleDeleteCollection = async (col: Collection) => {
+    await deleteCollection(col.id);
+    if (selectedCollectionId === col.id) {
+      setSelectedCollectionId(null);
+    }
+    showToast(`Deleted "${col.name}"`);
     refreshLibrary(true);
   };
 
@@ -274,8 +327,8 @@ export function App() {
   const visibleGifs = gifs.slice(0, visibleLimit);
 
   return (
-    <div className="h-screen w-screen p-1.5 select-none">
-      <div className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]">
+    <div className="h-screen w-screen select-none overflow-hidden bg-transparent">
+      <div className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[22px]">
         {/* Ambient Liquid Glass glow layer */}
         <div className="pointer-events-none absolute -top-28 left-1/4 h-72 w-72 rounded-full bg-violet-600/25 blur-[90px]" />
         <div className="pointer-events-none absolute bottom-0 right-1/6 h-80 w-80 rounded-full bg-fuchsia-600/18 blur-[100px]" />
@@ -308,9 +361,10 @@ export function App() {
                 className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-violet-300"
               />
               <input
+                ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by meaning, anime, character, or mood..."
+                placeholder="Search by meaning, anime, character, or mood (press /)"
                 className="w-full rounded-full liquid-pill py-1.5 pl-9 pr-8 text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
               />
               {query && (
@@ -330,7 +384,6 @@ export function App() {
               type="button"
               onClick={() => showPicker()}
               className="flex items-center gap-1.5 rounded-full liquid-pill px-3 py-1.5 text-xs font-medium text-violet-100 hover:bg-white/15 transition-colors"
-              title="Open Quick Picker (Ctrl+Shift+G)"
             >
               <Lightning size={14} weight="duotone" className="text-violet-300" />
               Quick Picker
@@ -414,7 +467,6 @@ export function App() {
             {hasCategoryFilters && (
               <div className="mb-2.5 flex flex-col gap-1.5 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  {/* Core Category 1: Universe */}
                   <div className="flex items-center gap-1 rounded-full p-1 liquid-bar">
                     {universeTabs.map((u) => {
                       const active = selectedUniverse === u.id;
@@ -449,7 +501,6 @@ export function App() {
                   </span>
                 </div>
 
-                {/* Core Category 2: Reaction Vibes */}
                 <div className="flex items-center gap-1.5 overflow-x-auto px-1 py-1.5">
                   <button
                     type="button"
@@ -500,40 +551,100 @@ export function App() {
               </div>
             )}
 
+            {/* Collections Toolbar */}
             {section === "collections" && (
               <div className="mb-3.5 flex flex-wrap items-center gap-2 shrink-0">
-                {collections.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelectedCollectionId(c.id)}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                      selectedCollectionId === c.id
-                        ? "liquid-pill-active text-white"
-                        : "liquid-pill text-white/70 hover:text-white"
-                    }`}
-                  >
-                    {c.name} ({c.itemCount})
-                  </button>
-                ))}
+                {collections.map((c) => {
+                  const active = selectedCollectionId === c.id;
+                  return (
+                    <div key={c.id} className="flex items-center gap-1">
+                      {renamingCollectionId === c.id ? (
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onBlur={() => handleRenameCollection(c)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") handleRenameCollection(c);
+                            if (e.key === "Escape") setRenamingCollectionId(null);
+                          }}
+                          className="rounded-full liquid-pill px-3 py-1 text-xs text-white focus:outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCollectionId(c.id)}
+                          className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? "liquid-pill-active text-white"
+                              : "liquid-pill text-white/70 hover:text-white"
+                          }`}
+                        >
+                          <span>
+                            {c.name} ({c.itemCount})
+                          </span>
+                        </button>
+                      )}
+                      {active && renamingCollectionId !== c.id && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingCollectionId(c.id);
+                              setRenameValue(c.name);
+                            }}
+                            className="rounded-full p-1 text-white/50 hover:bg-white/10 hover:text-white"
+                          >
+                            <PencilSimple size={12} weight="bold" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCollection(c)}
+                            className="rounded-full p-1 text-rose-300/60 hover:bg-rose-500/20 hover:text-rose-200"
+                          >
+                            <Trash size={12} weight="bold" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
                 <div className="flex items-center gap-1.5 ml-auto">
                   <input
+                    ref={newColInputRef}
                     value={newCollectionName}
                     onChange={(e) => setNewCollectionName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleCreateCollection();
                     }}
                     placeholder="New collection pack..."
-                    className="rounded-full liquid-pill px-3.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:outline-none"
+                    className="rounded-full liquid-pill px-3.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                   />
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.92 }}
                     onClick={handleCreateCollection}
-                    className="rounded-full liquid-pill-active p-2 text-white"
+                    className="flex items-center gap-1 rounded-full liquid-pill-active px-3 py-1.5 text-xs font-semibold text-white"
                   >
                     <Plus size={14} weight="bold" />
-                  </button>
+                    Create
+                  </motion.button>
                 </div>
+              </div>
+            )}
+
+            {/* Typo / Search Suggestion Banner */}
+            {searchSuggestion && query.trim() && section !== "discover" && section !== "settings" && (
+              <div className="mb-2.5 flex items-center gap-2 rounded-2xl liquid-bar px-3.5 py-2 text-xs text-white/70 shrink-0">
+                <span>Did you mean</span>
+                <button
+                  type="button"
+                  onClick={() => setQuery(searchSuggestion)}
+                  className="rounded-full liquid-pill-active px-2.5 py-0.5 text-xs font-semibold text-white"
+                >
+                  {searchSuggestion}
+                </button>
               </div>
             )}
 
@@ -563,7 +674,7 @@ export function App() {
                     </label>
 
                     <label className="block space-y-1.5 text-xs">
-                      <span className="text-white/70">Discord / App Paste Mode</span>
+                      <span className="text-white/70">Default Paste Format</span>
                       <select
                         value={settings.pasteMode}
                         onChange={(e) =>
@@ -574,38 +685,30 @@ export function App() {
                         }
                         className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
                       >
-                        <option value="smart">Smart (Native GIF embed in Discord, GIF file elsewhere)</option>
-                        <option value="link">Always GIF Link (when source URL exists)</option>
-                        <option value="file">Always GIF File (uploads real .gif file)</option>
+                        <option value="smart">Smart (GIF Link in Discord, MP4 Loop in WhatsApp/Telegram, .gif File elsewhere)</option>
+                        <option value="link">Always Native GIF Link (when available)</option>
+                        <option value="mp4">Always MP4 Loop (best for WhatsApp / Telegram)</option>
+                        <option value="file">Always .gif File (uploads real .gif file)</option>
                       </select>
                     </label>
 
-                    <label className="flex items-center justify-between text-xs text-white/80">
-                      <span>Auto-paste (Ctrl+V) after selecting in Quick Picker</span>
-                      <input
-                        type="checkbox"
+                    <div className="space-y-1 pt-1">
+                      <LiquidToggle
                         checked={settings.autoPaste}
-                        onChange={(e) =>
-                          setSettings({ ...settings, autoPaste: e.target.checked })
-                        }
-                        className="h-4 w-4 accent-violet-500"
+                        onChange={(val) => setSettings({ ...settings, autoPaste: val })}
+                        label="Auto-paste after selecting in Quick Picker"
+                        description="Restores your previous app and sends Ctrl+V automatically"
                       />
-                    </label>
 
-                    <label className="flex items-center justify-between text-xs text-white/80">
-                      <span>Always animate all grid previews (uses more CPU/RAM)</span>
-                      <input
-                        type="checkbox"
+                      <LiquidToggle
                         checked={settings.alwaysAnimateGrid}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            alwaysAnimateGrid: e.target.checked,
-                          })
+                        onChange={(val) =>
+                          setSettings({ ...settings, alwaysAnimateGrid: val })
                         }
-                        className="h-4 w-4 accent-violet-500"
+                        label="Always animate all grid previews"
+                        description="Plays every visible reaction at once (higher CPU/RAM usage)"
                       />
-                    </label>
+                    </div>
                   </div>
 
                   <div className="liquid-surface rounded-2xl p-5 space-y-4">
@@ -626,13 +729,15 @@ export function App() {
                     </label>
                   </div>
 
-                  <button
+                  <motion.button
                     type="button"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.97 }}
                     onClick={handleSaveSettings}
                     className="rounded-full liquid-pill-active px-5 py-2 text-xs font-semibold text-white"
                   >
                     Save Settings
-                  </button>
+                  </motion.button>
                 </div>
               </div>
             ) : section === "collections" && collections.length === 0 ? (
@@ -640,7 +745,7 @@ export function App() {
                 <Stack size={32} weight="duotone" className="mb-2 text-violet-300/70" />
                 <p className="text-sm font-medium text-white/85">No custom collections yet</p>
                 <p className="mt-1 max-w-sm text-xs text-white/45">
-                  Collections let you group reactions into custom packs (like Roasts, Gaming, or Anime). Create one above, then assign GIFs via the edit icon.
+                  Type a pack name above and click Create, then add reactions from Library or Local via the edit icon.
                 </p>
               </div>
             ) : gifs.length === 0 ? (
@@ -653,7 +758,9 @@ export function App() {
                 <p className="mt-1 text-xs text-white/35">
                   {section === "collections"
                     ? "Click the edit icon on any GIF in Library or Local to add it to this pack"
-                    : "Try another search term or switch categories above"}
+                    : searchSuggestion
+                      ? `Try searching for "${searchSuggestion}" instead`
+                      : "Try another search term or switch categories above"}
                 </p>
               </div>
             ) : (
@@ -668,9 +775,15 @@ export function App() {
                         const mode = await copyAndUseGif(it.id, false);
                         showToast(
                           mode === "link"
-                            ? `Copied GIF link for "${it.title}"`
-                            : `Copied GIF file for "${it.title}"`
+                            ? `Copied native GIF link for "${it.title}"`
+                            : mode === "mp4"
+                              ? `Copied MP4 loop for "${it.title}"`
+                              : `Copied GIF file for "${it.title}"`
                         );
+                      }}
+                      onCopyLink={async (it) => {
+                        await copyAndUseGif(it.id, false, "link");
+                        showToast(`Copied native GIF link for "${it.title}"`);
                       }}
                       onToggleFavorite={handleToggleFavorite}
                       onEdit={openEditor}

@@ -10,13 +10,14 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { copyAndUseGif, hidePicker, listGifs } from "../api";
+import { copyAndUseGif, hidePicker, searchGifs } from "../api";
 import type { GifItem, UniverseId, VibeId } from "../types";
 import { VIBES } from "../types";
 import { MediaTile } from "./MediaTile";
 import { VibeIcon } from "./VibeIcon";
 
 type QuickScope = "all" | "favorites" | "recent";
+const PICKER_PAGE = 48;
 
 export function PickerWindow() {
   const [query, setQuery] = useState("");
@@ -24,32 +25,40 @@ export function PickerWindow() {
   const [universe, setUniverse] = useState<UniverseId>("all");
   const [vibe, setVibe] = useState<VibeId>("all");
   const [items, setItems] = useState<GifItem[]>([]);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(PICKER_PAGE);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const loadItems = async (
     q: string,
     activeScope: QuickScope,
     activeUniverse: UniverseId,
-    activeVibe: VibeId
+    activeVibe: VibeId,
+    resetLimit = true
   ) => {
     try {
-      const res = await listGifs({
+      const res = await searchGifs({
         query: q,
         favoritesOnly: activeScope === "favorites",
         recentOnly: activeScope === "recent",
         universe: activeUniverse !== "all" ? activeUniverse : undefined,
         vibe: activeVibe !== "all" ? activeVibe : undefined,
       });
-      setItems(res.slice(0, 48));
-      setSelectedIdx(0);
+      setItems(res.items);
+      setSuggestion(res.suggestion);
+      if (resetLimit) {
+        setVisibleLimit(PICKER_PAGE);
+        setSelectedIdx(0);
+      }
     } catch (err) {
       console.error("Failed to load picker items:", err);
     }
   };
 
   useEffect(() => {
-    loadItems(query, scope, universe, vibe);
+    loadItems(query, scope, universe, vibe, true);
   }, [query, scope, universe, vibe]);
 
   useEffect(() => {
@@ -57,17 +66,33 @@ export function PickerWindow() {
     const unlistenOpen = listen("picker-opened", () => {
       setQuery("");
       setSelectedIdx(0);
-      loadItems("", scope, universe, vibe);
+      setVisibleLimit(PICKER_PAGE);
+      loadItems("", scope, universe, vibe, true);
       setTimeout(() => inputRef.current?.focus(), 40);
     });
     const unlistenMedia = listen("media-batch-ready", () => {
-      loadItems(query, scope, universe, vibe);
+      loadItems(query, scope, universe, vibe, false);
     });
     return () => {
       unlistenOpen.then((fn) => fn());
       unlistenMedia.then((fn) => fn());
     };
   }, [query, scope, universe, vibe]);
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleLimit((prev) => Math.min(items.length, prev + PICKER_PAGE));
+        }
+      },
+      { rootMargin: "220px" }
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [items.length]);
 
   const handleUse = async (item: GifItem) => {
     await copyAndUseGif(item.id, true);
@@ -101,13 +126,15 @@ export function PickerWindow() {
     }
   };
 
+  const visibleItems = items.slice(0, visibleLimit);
+
   return (
-    <div onKeyDown={handleKeyDown} className="h-screen w-screen p-2 select-none">
+    <div onKeyDown={handleKeyDown} className="h-screen w-screen select-none overflow-hidden bg-transparent">
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: -8 }}
+        initial={{ opacity: 0, scale: 0.96, y: -6 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 440, damping: 30 }}
-        className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-3xl"
+        transition={{ type: "spring", stiffness: 460, damping: 32 }}
+        className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]"
       >
         {/* Ambient Liquid Glass glow */}
         <div className="pointer-events-none absolute -top-20 -left-16 h-56 w-56 rounded-full bg-violet-600/25 blur-3xl" />
@@ -237,33 +264,66 @@ export function PickerWindow() {
           </div>
         </div>
 
+        {/* Typo / Search suggestion */}
+        {suggestion && query.trim() && (
+          <div className="relative z-10 flex items-center gap-2 border-b border-white/8 bg-white/[0.03] px-4 py-1.5 text-[11px] text-white/65">
+            <span>Did you mean</span>
+            <button
+              type="button"
+              onClick={() => setQuery(suggestion)}
+              className="rounded-full liquid-pill-active px-2.5 py-0.5 text-[11px] font-semibold text-white"
+            >
+              {suggestion}
+            </button>
+          </div>
+        )}
+
         {/* Grid */}
         <div className="relative z-10 flex-1 overflow-y-auto p-3.5">
           {items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center text-white/50">
               <p className="text-sm font-medium">No matching reactions found</p>
               <p className="mt-1 text-xs text-white/35">
-                Try another keyword or clear a category filter
+                {suggestion
+                  ? `Try searching for "${suggestion}" or clear a filter`
+                  : "Try another keyword or clear a category filter"}
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-4 gap-2.5 content-start pb-2">
-              {items.map((item, idx) => (
-                <MediaTile
-                  key={item.id}
-                  item={item}
-                  compact
-                  selected={idx === selectedIdx}
-                  onUse={handleUse}
-                />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-4 gap-2.5 content-start pb-2">
+                {visibleItems.map((item, idx) => (
+                  <MediaTile
+                    key={item.id}
+                    item={item}
+                    compact
+                    selected={idx === selectedIdx}
+                    onUse={handleUse}
+                  />
+                ))}
+              </div>
+              {visibleLimit < items.length && (
+                <div ref={loadMoreRef} className="flex justify-center py-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleLimit((prev) => Math.min(items.length, prev + PICKER_PAGE))
+                    }
+                    className="rounded-full liquid-pill px-3.5 py-1 text-[11px] font-medium text-white/75 hover:text-white"
+                  >
+                    Load more ({items.length - visibleLimit} remaining)
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 
         <div className="relative z-10 flex items-center justify-between border-t border-white/10 px-4 py-2 text-[11px] text-white/50">
-          <span>{items.length} reactions shown</span>
-          <span>Click or Enter to paste native GIF. Arrows to navigate.</span>
+          <span>
+            Showing {visibleItems.length} of {items.length}
+          </span>
+          <span>Smart paste for Discord, WhatsApp and more</span>
         </div>
       </motion.div>
     </div>

@@ -5,15 +5,15 @@ import type {
   Collection,
   ExternalGifResult,
   ExternalSearchResponse,
-  GifItem,
   ImportSummary,
+  SearchResponse,
 } from "./types";
 
 export function mediaUrl(localPath: string): string {
   return convertFileSrc(localPath);
 }
 
-export async function listGifs(params: {
+export async function searchGifs(params: {
   query?: string;
   universe?: string;
   vibe?: string;
@@ -21,8 +21,8 @@ export async function listGifs(params: {
   favoritesOnly?: boolean;
   recentOnly?: boolean;
   collectionId?: string;
-}): Promise<GifItem[]> {
-  return invoke("list_gifs", {
+}): Promise<SearchResponse> {
+  return invoke("search_gifs", {
     query: params.query ?? null,
     universe: params.universe ?? null,
     vibe: params.vibe ?? null,
@@ -80,9 +80,14 @@ export async function importFiles(filePaths: string[]): Promise<ImportSummary> {
 
 export async function copyAndUseGif(
   gifId: string,
-  fromPicker = false
+  fromPicker = false,
+  explicitMode?: "link" | "file" | "mp4"
 ): Promise<string> {
-  return invoke("copy_and_use_gif", { gifId, fromPicker });
+  return invoke("copy_and_use_gif", {
+    gifId,
+    fromPicker,
+    explicitMode: explicitMode ?? null,
+  });
 }
 
 export async function hidePicker(): Promise<void> {
@@ -109,6 +114,24 @@ export async function addToCollection(
   gifId: string
 ): Promise<void> {
   return invoke("add_to_collection", { collectionId, gifId });
+}
+
+export async function removeFromCollection(
+  collectionId: string,
+  gifId: string
+): Promise<void> {
+  return invoke("remove_from_collection", { collectionId, gifId });
+}
+
+export async function renameCollection(
+  collectionId: string,
+  name: string
+): Promise<void> {
+  return invoke("rename_collection", { collectionId, name });
+}
+
+export async function deleteCollection(collectionId: string): Promise<void> {
+  return invoke("delete_collection", { collectionId });
 }
 
 export async function getSettings(): Promise<AppSettings> {

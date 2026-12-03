@@ -11,32 +11,34 @@ pub struct ClassificationResult {
 const NOISE_TOKENS: &[&str] = &[
     "gif", "mp4", "webm", "webp", "png", "apng", "tenor", "giphy", "klipy", "media", "final",
     "copy", "download", "hd", "4k", "1080p", "720p", "v1", "v2", "the", "and", "for", "with",
-    "this", "that", "from", "of", "in", "to", "my", "a", "an", "is",
+    "this", "that", "from", "of", "in", "to", "my", "a", "an", "is", "by", "on", "edit",
 ];
 
-// Exact token matches only. Short or ambiguous words live in ANIME_PHRASES instead.
+// Exact token matches for Anime, Manga, Cartoons, VTubers, and Animated Games.
 const ANIME_TOKENS: &[&str] = &[
     "anime", "manga", "cartoon", "cartoons", "animated", "animation", "vtuber", "vt", "ciri",
-    "goku", "vegeta", "broly", "gogeta", "frieza", "gohan", "piccolo", "dbz", "kamehameha",
-    "saiyan", "hazbin", "alastor", "pochita", "denji", "makima", "csm", "oshi", "onk", "akane",
-    "kurokawa", "hoshino", "arima", "kamiki", "jujutsu", "kaisen", "gojo", "sukuna", "megumi",
-    "nobara", "sakamoto", "dandadan", "okarun", "ayanokoji", "kiyotaka", "tougen", "maomao",
-    "nazuna", "frieren", "mha", "afo", "toga", "deku", "bakugo", "izuku", "anya", "forger",
-    "loid", "pokemon", "pikachu", "ketchum", "omniverse", "vilgax", "beyblade", "boboiboy",
-    "mechabot", "miraculous", "ladybug", "gudetama", "minions", "minion", "funkin", "fnf",
-    "selever", "mordecai", "rigby", "spongebob", "naruto", "sasuke", "luffy", "zoro", "tanjiro",
-    "nezuko", "amogus", "wuwa", "augusta", "boothill", "rumi", "huntrix", "jojo", "shinchan",
-    "doraemon", "simpsons", "shrek", "garfield", "peppa", "papazola", "fireforce",
-    "フリーザ", "推しの子",
+    "goku", "vegeta", "broly", "gogeta", "frieza", "gohan", "piccolo", "jiren", "dbz",
+    "kamehameha", "saiyan", "ssbk", "ssbe", "hazbin", "alastor", "pochita", "denji", "makima",
+    "csm", "oshi", "onk", "akane", "kurokawa", "hoshino", "arima", "kamiki", "samejima",
+    "jujutsu", "kaisen", "gojo", "sukuna", "megumi", "nobara", "sakamoto", "dandadan", "okarun",
+    "ayanokoji", "kiyotaka", "tougen", "ichinose", "maomao", "nazuna", "nanakusa", "frieren",
+    "mha", "afo", "toga", "deku", "bakugo", "izuku", "anya", "forger", "loid", "pokemon",
+    "pikachu", "ketchum", "omniverse", "vilgax", "beyblade", "boboiboy", "mechabot", "miraculous",
+    "ladybug", "gudetama", "minions", "minion", "funkin", "fnf", "selever", "mordecai", "rigby",
+    "spongebob", "naruto", "sasuke", "luffy", "zoro", "tanjiro", "nezuko", "amogus", "wuwa",
+    "augusta", "boothill", "rumi", "huntrix", "jojo", "shinchan", "doraemon", "simpsons",
+    "shrek", "garfield", "peppa", "papazola", "fireforce", "touhou", "haruhi", "suzumiya",
+    "cyborg", "ironmouse", "uzi", "フリーザ", "推しの子",
 ];
 
-// Multi word phrases matched against the space joined token stream.
+// Multi-word phrases matched against space-joined tokens.
 const ANIME_PHRASES: &[&str] = &[
     "all might", "ben 10", "ash ketchum", "dragon ball", "spy x family", "spy family",
     "murder drones", "regular show", "demon hunters", "kpop demon", "chainsaw man",
     "brawl stars", "among us", "friday night funkin", "poppy playtime", "dress up darling",
     "apothecary diaries", "classroom elite", "hazbin hotel", "oshi no ko", "sakamoto days",
-    "tom jerry", "aoi todo", "radio demon", "taro sakamoto", "tougen anki",
+    "tom jerry", "aoi todo", "radio demon", "taro sakamoto", "tougen anki", "teen titans",
+    "demon slayer", "call night", "chill guy",
 ];
 
 #[derive(Clone, Copy)]
@@ -52,7 +54,8 @@ const VIBE_RULES: &[VibeRule] = &[
             "lol", "lmao", "lmfao", "rofl", "haha", "hehe", "kek", "laugh", "laughing", "wheeze",
             "cackle", "giggle", "funny", "comedy", "meme", "hilarious", "dead", "chuckle",
             "snicker", "risitas", "pepe", "troll", "joke", "silly", "carryminati", "carry",
-            "minati", "kapil", "sharma", "bassi", "ashish", "chanchalani", "auauau", "hee",
+            "minati", "ajey", "nagar", "kapil", "sharma", "bassi", "ashish", "chanchalani",
+            "golmaal", "sanjay", "mishra", "babbulicious", "babbu", "auauau", "hee", "grrr",
         ],
     },
     VibeRule {
@@ -62,9 +65,11 @@ const VIBE_RULES: &[VibeRule] = &[
             "celebration", "party", "dance", "dancing", "vibe", "vibing", "clutch", "goat", "chad",
             "gigachad", "sigma", "fire", "lit", "epic", "confetti", "cheering", "cheer", "excited",
             "boom", "flex", "aura", "peak", "cinema", "absolute", "kamehameha", "gogeta", "broly",
-            "saiyan", "bruno", "mars", "magic", "michael", "jackson", "blackpink", "jump", "kpop",
-            "davie504", "davie", "bmw", "rev", "badass", "diljit", "dosanjh", "badshah", "bohemia",
-            "gojo",
+            "saiyan", "goku", "vegeta", "jiren", "ultra", "ssbk", "ssbe", "jhakaas", "dhurandhar",
+            "akshaye", "khanna", "bruno", "mars", "magic", "michael", "jackson", "blackpink",
+            "jump", "kpop", "davie504", "davie", "slap", "bass", "bmw", "rev", "badass",
+            "diljit", "dosanjh", "badshah", "bohemia", "gojo", "todo", "haruhi", "gangnam",
+            "psy", "boboiboy", "omniverse", "beyblade", "tougen", "shiki", "tanjiro", "slayer",
         ],
     },
     VibeRule {
@@ -74,7 +79,9 @@ const VIBE_RULES: &[VibeRule] = &[
             "bruh", "eyeroll", "really", "sure", "cap", "nocap", "facepalm", "smh", "cringe",
             "awkward", "stare", "blink", "judging", "judge", "uno", "reverse", "smug", "cope",
             "seethe", "ratio", "mid", "nervous", "sweat", "bored", "glasses", "adjusting",
-            "ayanokoji", "amogus", "smirk", "mistake", "spelling", "tone", "brains",
+            "ayanokoji", "kiyotaka", "amogus", "among", "smirk", "mistake", "spelling", "tone",
+            "brains", "bateman", "patrick", "shady", "chill", "sakamoto", "chewing", "tuf",
+            "annoying", "orange", "madisynn",
         ],
     },
     VibeRule {
@@ -84,7 +91,8 @@ const VIBE_RULES: &[VibeRule] = &[
             "scream", "screaming", "confused", "confusion", "nani", "surprised", "surprise", "gasp",
             "jaw", "mindblown", "crazy", "insane", "chaotic", "chaos", "elmo", "disaster", "run",
             "scared", "spook", "horror", "wait", "stressed", "vomit", "kill", "bang", "gun",
-            "vilgax", "frieza",
+            "glock", "vilgax", "frieza", "alastor", "hazbin", "radio", "demon", "chainsaw",
+            "murder", "drones", "uzi", "madness", "dandadan", "okarun", "sukuna", "afo",
         ],
     },
     VibeRule {
@@ -93,59 +101,62 @@ const VIBE_RULES: &[VibeRule] = &[
             "sad", "cry", "crying", "tears", "rip", "pain", "oof", "depressed", "depression",
             "lonely", "broken", "heartbreak", "violin", "despair", "disappointed", "sigh", "sob",
             "sobbing", "hurt", "sorry", "defeat", "lose", "loser", "rain", "toot", "gaya", "tired",
-            "exhausted",
+            "exhausted", "gudetama", "lazy", "quit", "brkar",
         ],
     },
     VibeRule {
         id: "love",
         words: &[
             "love", "heart", "hearts", "hug", "hugging", "cute", "adorable", "pat", "headpat", "aww",
-            "blush", "kiss", "besos", "wholesome", "happy", "smile", "cat", "kitten", "puppy", "dog",
-            "cub", "bear", "penguin", "sweet", "care", "comfy", "cozy", "thank", "thanks", "ty",
-            "ily", "pretty", "wink", "anya", "pochita", "beloved", "pyaar", "baby", "darling",
+            "blush", "kiss", "besos", "wholesome", "happy", "smile", "cat", "kitten", "kittens",
+            "meow", "puppy", "dog", "cub", "bear", "penguin", "duck", "sweet", "care", "comfy",
+            "cozy", "thank", "thanks", "ty", "ily", "pretty", "wink", "anya", "forger", "pochita",
+            "beloved", "pyaar", "baby", "darling", "akane", "kurokawa", "aqua", "kana", "ciri",
+            "yummy", "rumi", "nazuna", "maomao",
         ],
     },
     VibeRule {
         id: "reply",
         words: &[
             "yes", "no", "nope", "yep", "yeah", "nah", "nod", "nodding", "thumbs", "thumbsup", "ok",
-            "okay", "salute", "bye", "goodbye", "hello", "hi", "hey", "wave", "waving", "agree",
-            "agreed", "respect", "deal", "done", "welcome", "please", "pls", "understand", "noted",
-            "true", "facts", "based", "real", "approve", "approved", "awesome", "ready", "cool",
-            "chinta", "attention",
+            "okay", "salute", "bye", "goodbye", "hello", "hi", "hey", "hola", "wave", "waving",
+            "agree", "agreed", "respect", "deal", "done", "welcome", "please", "pls", "understand",
+            "noted", "true", "facts", "based", "real", "approve", "approved", "awesome", "ready",
+            "cool", "chinta", "karo", "attention", "samajgaya", "theek", "hai", "morning", "good",
+            "focused", "stay", "miyagi", "might", "marshmello", "roord", "davie", "tea", "hat",
         ],
     },
 ];
 
 static SYNONYMS: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
     let mut m: HashMap<&'static str, &'static [&'static str]> = HashMap::new();
-    m.insert("stupid", &["clown", "facepalm", "bruh", "smh", "brains", "mistake"]);
-    m.insert("nonsense", &["clown", "facepalm", "bruh", "sus", "confused"]);
+    m.insert("stupid", &["clown", "facepalm", "bruh", "smh", "brains", "mistake", "sarcasm"]);
+    m.insert("nonsense", &["clown", "facepalm", "bruh", "sus", "confused", "sarcasm"]);
     m.insert("dumb", &["clown", "facepalm", "bruh", "smh", "brains"]);
-    m.insert("awkward", &["stare", "blink", "sweat", "nervous", "cringe"]);
+    m.insert("awkward", &["stare", "blink", "sweat", "nervous", "cringe", "sarcasm"]);
     m.insert("silence", &["stare", "blink", "awkward"]);
-    m.insert("funny", &["lol", "lmao", "haha", "laugh", "wheeze", "meme", "carryminati"]);
+    m.insert("funny", &["lol", "lmao", "haha", "laugh", "wheeze", "meme", "carryminati", "golmaal"]);
     m.insert("laugh", &["lol", "lmao", "haha", "hehe", "wheeze", "funny"]);
-    m.insert("happy", &["celebrate", "dance", "party", "smile", "win"]);
-    m.insert("win", &["victory", "celebrate", "pog", "letsgo", "chad", "goat", "cinema"]);
-    m.insert("angry", &["rage", "mad", "explode", "fire", "scream"]);
+    m.insert("happy", &["celebrate", "dance", "party", "smile", "win", "hype"]);
+    m.insert("win", &["victory", "celebrate", "pog", "letsgo", "chad", "goat", "cinema", "jhakaas"]);
+    m.insert("angry", &["rage", "mad", "explode", "fire", "scream", "shock"]);
     m.insert("mad", &["angry", "rage", "explode", "scream"]);
     m.insert("scared", &["panic", "panik", "scream", "run", "horror", "stressed"]);
     m.insert("confused", &["what", "wtf", "nani", "blink", "stare"]);
-    m.insert("suspicious", &["sus", "sideeye", "doubt", "judging"]);
+    m.insert("suspicious", &["sus", "sideeye", "doubt", "judging", "sarcasm"]);
     m.insert("sus", &["suspicious", "sideeye", "doubt", "amogus"]);
-    m.insert("sad", &["cry", "crying", "tears", "oof", "pain", "rip", "sob"]);
-    m.insert("love", &["heart", "hug", "cute", "kiss", "aww", "wholesome", "besos"]);
+    m.insert("sad", &["cry", "crying", "tears", "oof", "pain", "rip", "sob", "gudetama"]);
+    m.insert("love", &["heart", "hug", "cute", "kiss", "aww", "wholesome", "besos", "kitten"]);
     m.insert("thanks", &["thank", "ty", "wholesome", "salute", "respect"]);
-    m.insert("bye", &["goodbye", "wave", "peace"]);
-    m.insert("hi", &["hello", "hey", "wave"]);
-    m.insert("agree", &["yes", "nod", "thumbs", "based", "facts", "true", "real", "approved"]);
+    m.insert("bye", &["goodbye", "wave", "peace", "quit"]);
+    m.insert("hi", &["hello", "hey", "hola", "wave", "welcome", "morning"]);
+    m.insert("agree", &["yes", "nod", "thumbs", "based", "facts", "true", "real", "approved", "theek"]);
     m.insert("no", &["nope", "nah", "uno", "reverse"]);
     m.insert("fire", &["lit", "elmo", "chaos", "explode", "hype"]);
-    m.insert("anime", &["goku", "gojo", "alastor", "anya", "pochita", "sakamoto", "dandadan"]);
-    m.insert("desi", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh"]);
-    m.insert("indian", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh"]);
-    m.insert("dance", &["dancing", "bruno", "michael", "kpop", "blackpink", "party"]);
+    m.insert("anime", &["goku", "gojo", "alastor", "anya", "pochita", "sakamoto", "dandadan", "oshi"]);
+    m.insert("desi", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh", "golmaal", "jhakaas"]);
+    m.insert("indian", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh", "golmaal", "jhakaas"]);
+    m.insert("dance", &["dancing", "bruno", "michael", "kpop", "blackpink", "party", "gangnam"]);
     m
 });
 
@@ -211,10 +222,19 @@ pub fn make_clean_title(filename: &str) -> String {
     let tokens = tokenize(filename);
     if tokens.is_empty() {
         let decoded = decode_percent(filename);
-        return decoded
+        let stem = decoded
             .rsplit_once('.')
-            .map(|(s, _)| s.to_string())
-            .unwrap_or(decoded);
+            .map(|(s, _)| s)
+            .unwrap_or(decoded.as_str())
+            .trim();
+        // Give pure numeric or generic files a clean readable title
+        if stem.chars().all(|c| c.is_ascii_digit()) {
+            return format!("Clip {stem}");
+        }
+        if stem.eq_ignore_ascii_case("tenor") {
+            return "Saved Reaction".to_string();
+        }
+        return stem.to_string();
     }
     tokens
         .iter()
@@ -271,7 +291,6 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
         let mut score = 0usize;
         for (pos, token) in tokens.iter().enumerate() {
             if rule.words.contains(&token.as_str()) {
-                // Earlier words in a slug usually carry the intent, so weight them a bit more.
                 score += if pos < 3 { 5 } else { 4 };
             }
         }
@@ -297,9 +316,10 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
     }
 }
 
-/// A search query parsed once and reused for every library item.
+/// A search query parsed once and reused across every item, with typo tolerance.
 pub struct PreparedQuery {
-    raw: String,
+    pub raw: String,
+    pub tokens: Vec<String>,
     terms: Vec<(String, f32)>,
 }
 
@@ -326,7 +346,7 @@ impl PreparedQuery {
         if terms.is_empty() {
             terms.push((raw.clone(), 1.0));
         }
-        Some(Self { raw, terms })
+        Some(Self { raw, tokens, terms })
     }
 
     pub fn score(
@@ -371,8 +391,30 @@ impl PreparedQuery {
             }
         }
 
-        if score == 0.0 && self.raw.len() >= 3 && is_subsequence(&self.raw, &title_l) {
-            score += 8.0;
+        // Typo tolerance: bounded Levenshtein edit distance against tags & title words
+        if score == 0.0 {
+            for qt in &self.tokens {
+                if qt.len() < 4 {
+                    continue;
+                }
+                let max_ed = if qt.len() >= 6 { 2 } else { 1 };
+                for tag in tags {
+                    if tag.len() >= 3 && levenshtein_within(qt, tag, max_ed) {
+                        score += 18.0;
+                        break;
+                    }
+                }
+                for w in title_l.split_whitespace() {
+                    if w.len() >= 3 && levenshtein_within(qt, w, max_ed) {
+                        score += 16.0;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if score == 0.0 && self.raw.len() >= 4 && is_subsequence(&self.raw, &title_l) {
+            score += 6.0;
         }
         if score > 0.0 {
             if is_favorite {
@@ -382,6 +424,69 @@ impl PreparedQuery {
         }
         score
     }
+}
+
+/// Suggests a close correction when a user types a misspelled query.
+pub fn suggest_correction(query: &str, vocabulary: &[String]) -> Option<String> {
+    let q = query.trim().to_lowercase();
+    if q.len() < 3 {
+        return None;
+    }
+    let max_ed = if q.len() >= 6 { 2 } else { 1 };
+    let mut best: Option<(usize, String)> = None;
+
+    let mut candidates: Vec<&str> = Vec::new();
+    for rule in VIBE_RULES {
+        candidates.push(rule.id);
+        candidates.extend_from_slice(rule.words);
+    }
+    for k in SYNONYMS.keys() {
+        candidates.push(k);
+    }
+    for v in vocabulary {
+        candidates.push(v.as_str());
+    }
+
+    for cand in candidates {
+        if cand == q || cand.len() < 3 {
+            continue;
+        }
+        if let Some(d) = edit_distance_bounded(&q, cand, max_ed) {
+            if d > 0 && best.as_ref().map_or(true, |(bd, _)| d < *bd) {
+                best = Some((d, cand.to_string()));
+            }
+        }
+    }
+    best.map(|(_, w)| w)
+}
+
+fn levenshtein_within(a: &str, b: &str, max_dist: usize) -> bool {
+    edit_distance_bounded(a, b, max_dist).is_some()
+}
+
+fn edit_distance_bounded(a: &str, b: &str, max_dist: usize) -> Option<usize> {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    if ac.len().abs_diff(bc.len()) > max_dist {
+        return None;
+    }
+    let mut prev: Vec<usize> = (0..=bc.len()).collect();
+    let mut curr = vec![0usize; bc.len() + 1];
+    for (i, &ca) in ac.iter().enumerate() {
+        curr[0] = i + 1;
+        let mut row_min = curr[0];
+        for (j, &cb) in bc.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+            row_min = row_min.min(curr[j + 1]);
+        }
+        if row_min > max_dist {
+            return None;
+        }
+        std::mem::swap(&mut prev, &mut curr);
+    }
+    let dist = prev[bc.len()];
+    (dist <= max_dist).then_some(dist)
 }
 
 fn is_subsequence(needle: &str, haystack: &str) -> bool {
@@ -399,4 +504,31 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_anime_stays_live_meme() {
+        assert_eq!(classify_and_tag("24k-magic-bruno-mars.webm", &[]).universe, "live_meme");
+        assert_eq!(classify_and_tag("ashish-chanchalani.mp4", &[]).universe, "live_meme");
+        assert_eq!(classify_and_tag("carry-minati-ajey-nagar.webm", &[]).universe, "live_meme");
+    }
+
+    #[test]
+    fn anime_cartoon_combines_properly() {
+        assert_eq!(classify_and_tag("alastor-hazbin-hotel.webm", &[]).universe, "anime_cartoon");
+        assert_eq!(classify_and_tag("ben-10-omniverse.webm", &[]).universe, "anime_cartoon");
+        assert_eq!(classify_and_tag("%E3%83%95%E3%83%AA%E3%83%BC%E3%82%B6.mp4", &[]).universe, "anime_cartoon");
+    }
+
+    #[test]
+    fn typo_tolerance_and_suggestion_work() {
+        let pq = PreparedQuery::new("gokku").unwrap();
+        let s = pq.score("Goku Ultra", "goku-ultra.webm", "hype", "anime_cartoon", &["goku".into()], false, 0);
+        assert!(s > 0.0);
+        assert_eq!(suggest_correction("gokku", &["goku".into()]), Some("goku".into()));
+    }
 }

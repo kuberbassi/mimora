@@ -11,7 +11,7 @@ export type VibeId =
   | "reply"
   | "general";
 
-export type PasteMode = "smart" | "link" | "file";
+export type PasteMode = "smart" | "link" | "file" | "mp4";
 
 export interface VibeMeta {
   id: Exclude<VibeId, "all">;
@@ -48,6 +48,12 @@ export interface GifItem {
   posterPath: string | null;
   previewPath: string | null;
   gifPath: string | null;
+  mp4Path: string | null;
+}
+
+export interface SearchResponse {
+  items: GifItem[];
+  suggestion: string | null;
 }
 
 export interface VibeCount {
