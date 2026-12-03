@@ -5,10 +5,9 @@ mod imp {
     use std::collections::HashSet;
     use tauri::WebviewWindow;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
     };
-    use webview2_com::TrySuspendCompletedHandler;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -28,10 +27,6 @@ mod imp {
                         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
                     );
                 }
-                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                    let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    let _ = core3.TrySuspend(&handler);
-                }
             }
         });
     }
@@ -39,9 +34,6 @@ mod imp {
     pub fn resume_for_active(win: &WebviewWindow) {
         let _ = win.with_webview(|wv| unsafe {
             if let Ok(core) = wv.controller().CoreWebView2() {
-                if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                    let _ = core3.Resume();
-                }
                 if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
                     let _ = core19.SetMemoryUsageTargetLevel(
                         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,

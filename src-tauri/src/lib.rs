@@ -42,7 +42,7 @@ impl AppState {
 }
 
 fn configure_webview2_memory_args() {
-    let extra = "--disk-cache-size=25165824 --media-cache-size=25165824 --renderer-process-limit=1 --disable-features=BackForwardCache --js-flags=--max-old-space-size=160";
+    let extra = "--disk-cache-size=41943040 --media-cache-size=41943040 --disable-features=BackForwardCache";
     let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         Ok(existing) if !existing.trim().is_empty() => format!("{existing} {extra}"),
         _ => extra.to_string(),
@@ -220,8 +220,10 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
                 .then(|| preview_dest.to_string_lossy().to_string())
         });
 
+    let mut attempted_tenor = false;
     if let Some(src) = &job.source_url {
         if let Some(tref) = TenorRef::parse(src) {
+            attempted_tenor = true;
             if poster_out.is_none()
                 && media::download(http, &tref.poster_hd(), &poster_dest)
                     .await
@@ -248,6 +250,7 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     }
 
     let ff_resolved = ffmpeg::resolve_ffmpeg(app_data_dir);
+    let has_ff = ff_resolved.is_some();
     if let Some((ff, _)) = ff_resolved {
         let src = PathBuf::from(&job.local_path);
         if job.mime_type.starts_with("video/") {
@@ -279,7 +282,7 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
 
         let needs_micro_preview = preview_out.is_none()
             && (job.mime_type.starts_with("video/")
-                || (job.source_url.is_none() && job.file_size > 400_000));
+                || (job.source_url.is_none() && job.file_size > 1_200_000));
         if needs_micro_preview {
             let preview_src = gif_out.as_ref().map(PathBuf::from).unwrap_or_else(|| src.clone());
             let prev_c = preview_dest.clone();
@@ -299,8 +302,13 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
         let _ = db.set_gif_path(&job.id, gpath);
     }
 
+    let tenor_unreachable = attempted_tenor && gif_out.is_none();
+
+    // Advance past state 1 once FFmpeg ran or Tenor failed so items never re-spin in pending_media.
     let state = if preview_out.is_some()
-        || (poster_out.is_some() && !job.mime_type.starts_with("video/") && job.file_size <= 400_000)
+        || has_ff
+        || tenor_unreachable
+        || (poster_out.is_some() && !job.mime_type.starts_with("video/") && job.file_size <= 1_200_000)
     {
         3
     } else if poster_out.is_some() || gif_out.is_some() {
@@ -349,7 +357,8 @@ fn spawn_media_worker(
     notify: Arc<Notify>,
 ) {
     tauri::async_runtime::spawn(async move {
-        let sem = Arc::new(tokio::sync::Semaphore::new(10));
+        let sem = Arc::new(tokio::sync::Semaphore::new(2));
+        let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(5);
         loop {
             let has_ff = ffmpeg::resolve_ffmpeg(&app_data_dir).is_some();
             let jobs = db.pending_media(16, has_ff).unwrap_or_default();
@@ -371,7 +380,11 @@ fn spawn_media_worker(
             for h in handles {
                 let _ = h.await;
             }
-            let _ = app.emit("media-batch-ready", ());
+            if last_emit.elapsed() >= std::time::Duration::from_millis(600) {
+                last_emit = std::time::Instant::now();
+                let _ = app.emit("media-batch-ready", ());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
         }
     });
 }
@@ -503,6 +516,7 @@ pub fn run() {
                         let is_min = window.is_minimized().unwrap_or(false);
                         let was_min = MAIN_MINIMIZED.swap(is_min, Ordering::Relaxed);
                         if is_min != was_min {
+                            let _ = window.emit("main-minimized", is_min);
                             if is_min {
                                 let app = window.app_handle().clone();
                                 tauri::async_runtime::spawn(async move {

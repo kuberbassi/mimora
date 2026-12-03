@@ -243,6 +243,9 @@ export function App() {
     };
   }, []);
 
+  const refreshLibraryRef = useRef(refreshLibrary);
+  refreshLibraryRef.current = refreshLibrary;
+
   useEffect(() => {
     refreshLibrary(true);
     if (section === "settings") {
@@ -252,13 +255,21 @@ export function App() {
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
   useEffect(() => {
+    let batchTimer: number | null = null;
     const unlisten = listen("media-batch-ready", () => {
-      refreshLibrary(false);
+      if (batchTimer !== null) return;
+      batchTimer = window.setTimeout(() => {
+        batchTimer = null;
+        if (sectionRef.current !== "discover" && sectionRef.current !== "settings") {
+          refreshLibraryRef.current(false);
+        }
+      }, 700);
     });
     return () => {
+      if (batchTimer !== null) window.clearTimeout(batchTimer);
       unlisten.then((fn) => fn());
     };
-  }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
+  }, []);
 
   useEffect(() => {
     const onVis = () => setIsVisible(!document.hidden);

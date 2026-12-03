@@ -520,8 +520,8 @@ impl Database {
                 "SELECT g.id, g.local_path, g.mime_type, g.source_url, g.file_size, g.preview_path FROM gifs g
                  LEFT JOIN favorites f ON f.gif_id = g.id
                  WHERE g.media_state = 0
-                    OR (g.gif_path IS NULL AND g.source_url IS NOT NULL AND g.media_state = 1)
-                    OR (?2 = 1 AND g.media_state = 1 AND g.preview_path IS NULL AND (g.file_size > 400000 OR g.mime_type LIKE 'video/%'))
+                    OR (g.gif_path IS NULL AND g.source_url LIKE '%media.tenor.com/%' AND g.media_state = 1)
+                    OR (?2 = 1 AND g.media_state = 1 AND g.preview_path IS NULL AND (g.file_size > 1200000 OR g.mime_type LIKE 'video/%'))
                  ORDER BY (f.gif_id IS NOT NULL) DESC, g.use_count DESC, g.created_at DESC
                  LIMIT ?1",
             )
@@ -847,7 +847,15 @@ mod tests {
         );
         db.set_favorite(&klip_id, false).unwrap();
         assert!(db.match_owned_urls(&[klip_url.to_string()]).unwrap().is_empty());
-        assert_eq!(db.find_id_by_source_url(klip_url).unwrap(), Some(klip_id));
+        assert_eq!(db.find_id_by_source_url(klip_url).unwrap(), Some(klip_id.clone()));
+
+        // Regression check: KLIPY/non-Tenor source URLs marked media_state=1 or 3 must never spin in pending_media.
+        db.set_media(&klip_id, Some("poster.jpg"), None, None, 1).unwrap();
+        let pending_no_ff = db.pending_media(16, false).unwrap();
+        assert!(!pending_no_ff.iter().any(|j| j.id == klip_id));
+        db.set_media(&klip_id, Some("poster.jpg"), None, None, 3).unwrap();
+        let pending_with_ff = db.pending_media(16, true).unwrap();
+        assert!(!pending_with_ff.iter().any(|j| j.id == klip_id));
 
         let _ = fs::remove_dir_all(&tmp);
     }

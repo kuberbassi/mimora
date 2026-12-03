@@ -178,15 +178,24 @@ export function PickerWindow() {
       setItems([]);
       klipy.clearResults();
     });
+    let batchTimer: number | null = null;
     const refreshIfOpen = () => {
       const cur = liveStateRef.current;
       if (cur.isOpen && cur.scope !== "discover") {
         loadLibrary(cur.query, cur.scope, cur.universe, cur.vibe, false);
       }
     };
-    const unlistenMedia = listen("media-batch-ready", refreshIfOpen);
+    const refreshDebounced = () => {
+      if (batchTimer !== null) return;
+      batchTimer = window.setTimeout(() => {
+        batchTimer = null;
+        refreshIfOpen();
+      }, 650);
+    };
+    const unlistenMedia = listen("media-batch-ready", refreshDebounced);
     const unlistenLibrary = listen("library-changed", refreshIfOpen);
     return () => {
+      if (batchTimer !== null) window.clearTimeout(batchTimer);
       unlistenOpen.then((fn) => fn());
       unlistenClosed.then((fn) => fn());
       unlistenMedia.then((fn) => fn());
