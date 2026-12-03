@@ -16,6 +16,7 @@
     "core:window:allow-center",
     "dialog:default",
     "fs:default",
-    "global-shortcut:default"
+    "global-shortcut:default",
+    "drag:default"
   ]
 }

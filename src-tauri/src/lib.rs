@@ -1,6 +1,7 @@
 mod backup;
 mod clipboard_win;
 mod db;
+mod ffmpeg;
 mod logic_engine;
 mod media;
 mod providers;
@@ -8,6 +9,7 @@ mod providers;
 use backup::{BackupInfo, RestoreSummary};
 use clipboard_win::ForegroundTarget;
 use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob, SearchResponse};
+use ffmpeg::FfmpegStatus;
 use media::TenorRef;
 use providers::{ExternalGifResult, ExternalSearchResponse};
 use std::collections::HashMap;
@@ -154,11 +156,11 @@ async fn copy_and_use_gif(
         "link".to_string()
     } else if mode == "mp4" || (mode == "smart" && is_picker && target.is_whatsapp_or_telegram()) {
         // WhatsApp and Telegram require MP4 for looping GIFs (pasting .gif uploads as a static image)
-        let mp4_file = ensure_mp4_file(&state.db, &state.http, &item).await?;
+        let mp4_file = ensure_mp4_file(&state.db, &state.http, &state.app_data_dir, &item).await?;
         clipboard_win::copy_file(&mp4_file)?;
         "mp4".to_string()
     } else {
-        let gif_file = ensure_gif_file(&state.db, &state.http, &item).await?;
+        let gif_file = ensure_gif_file(&state.db, &state.http, &state.app_data_dir, &item).await?;
         clipboard_win::copy_file(&gif_file)?;
         "file".to_string()
     };
@@ -186,6 +188,7 @@ async fn copy_and_use_gif(
 async fn ensure_mp4_file(
     db: &Database,
     http: &reqwest::Client,
+    app_data_dir: &Path,
     item: &GifItem,
 ) -> Result<String, String> {
     if item.mime_type == "video/mp4" && Path::new(&item.local_path).is_file() {
@@ -196,9 +199,9 @@ async fn ensure_mp4_file(
             return Ok(existing.clone());
         }
     }
+    let dest = db.media_dir.join("mp4s").join(format!("{}.mp4", item.id));
     if let Some(src) = &item.source_url {
         if let Some(tref) = TenorRef::parse(src) {
-            let dest = db.media_dir.join("mp4s").join(format!("{}.mp4", item.id));
             if media::download(http, &tref.mp4(), &dest).await.is_ok() {
                 let s = dest.to_string_lossy().to_string();
                 let _ = db.set_mp4_path(&item.id, &s);
@@ -206,13 +209,27 @@ async fn ensure_mp4_file(
             }
         }
     }
+    if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(app_data_dir) {
+        let src_p = PathBuf::from(&item.local_path);
+        let dest_c = dest.clone();
+        if tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ff, &src_p, &dest_c))
+            .await
+            .map(|r| r.is_ok())
+            .unwrap_or(false)
+        {
+            let s = dest.to_string_lossy().to_string();
+            let _ = db.set_mp4_path(&item.id, &s);
+            return Ok(s);
+        }
+    }
     Ok(item.local_path.clone())
 }
 
-/// Ensures we have a real .gif file for clipboard CF_HDROP so chat apps never treat it as a video attachment.
+/// Ensures we have a real .gif file for clipboard CF_HDROP or native drag-and-drop.
 async fn ensure_gif_file(
     db: &Database,
     http: &reqwest::Client,
+    app_data_dir: &Path,
     item: &GifItem,
 ) -> Result<String, String> {
     if item.mime_type == "image/gif" && Path::new(&item.local_path).is_file() {
@@ -223,10 +240,9 @@ async fn ensure_gif_file(
             return Ok(existing.clone());
         }
     }
+    let dest = db.media_dir.join("gifs").join(format!("{}.gif", item.id));
     if let Some(src) = &item.source_url {
         if let Some(tref) = TenorRef::parse(src) {
-            let dest = db.media_dir.join("gifs").join(format!("{}.gif", item.id));
-            // Try medium ~360px GIF first, fall back to ~165px if needed
             for url in [tref.medium_gif(), tref.tiny_gif(), tref.share_gif()] {
                 if media::download(http, &url, &dest).await.is_ok() {
                     let s = dest.to_string_lossy().to_string();
@@ -236,7 +252,65 @@ async fn ensure_gif_file(
             }
         }
     }
+    if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(app_data_dir) {
+        let src_p = PathBuf::from(&item.local_path);
+        let dest_c = dest.clone();
+        if tokio::task::spawn_blocking(move || ffmpeg::convert_to_gif(&ff, &src_p, &dest_c))
+            .await
+            .map(|r| r.is_ok())
+            .unwrap_or(false)
+        {
+            let s = dest.to_string_lossy().to_string();
+            let _ = db.set_gif_path(&item.id, &s);
+            return Ok(s);
+        }
+    }
     Ok(item.local_path.clone())
+}
+
+#[tauri::command]
+fn get_ffmpeg_status(state: State<'_, AppState>) -> FfmpegStatus {
+    ffmpeg::status(&state.app_data_dir)
+}
+
+#[tauri::command]
+async fn install_ffmpeg(state: State<'_, AppState>) -> Result<FfmpegStatus, String> {
+    ffmpeg::install_sidecar(&state.http, &state.app_data_dir).await?;
+    state.media_notify.notify_one();
+    Ok(ffmpeg::status(&state.app_data_dir))
+}
+
+#[tauri::command]
+async fn prepare_drag_file(state: State<'_, AppState>, gif_id: String) -> Result<String, String> {
+    let item = state.db.get_gif(&gif_id)?;
+    ensure_gif_file(&state.db, &state.http, &state.app_data_dir, &item).await
+}
+
+#[tauri::command]
+async fn import_from_url(
+    state: State<'_, AppState>,
+    url: String,
+    favorite: Option<bool>,
+) -> Result<GifItem, String> {
+    let temp_dir = state.db.media_dir.join("_tmp");
+    let dl = media::download_from_url(&state.http, &url, &temp_dir).await?;
+    let share = dl.is_gif.then_some(dl.resolved_url.as_str());
+    let res = state.db.import_single_file(
+        &dl.file_path,
+        true,
+        Some("url"),
+        Some(&dl.resolved_url),
+        share,
+        &[],
+    );
+    let _ = std::fs::remove_file(&dl.file_path);
+    let (gif_id, _) = res?;
+    if favorite.unwrap_or(false) {
+        state.db.set_favorite(&gif_id, true)?;
+    }
+    state.media_notify.notify_one();
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.db.get_gif(&gif_id)
 }
 
 #[tauri::command]
@@ -433,7 +507,7 @@ async fn use_klipy_gif(
         clipboard_win::copy_text(&item.download_url)?;
         "link".to_string()
     } else if mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram()) {
-        let mp4 = ensure_mp4_file(&state.db, &state.http, &gif_item).await?;
+        let mp4 = ensure_mp4_file(&state.db, &state.http, &state.app_data_dir, &gif_item).await?;
         clipboard_win::copy_file(&mp4)?;
         "mp4".to_string()
     } else {
@@ -490,7 +564,7 @@ fn register_shortcut(
     .map_err(|e| format!("Failed to register shortcut '{shortcut_str}': {e}"))
 }
 
-async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
+async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path, job: MediaJob) {
     let poster_dest = db.media_dir.join("posters").join(format!("{}.png", job.id));
     let preview_dest = db.media_dir.join("previews").join(format!("{}_hd.webp", job.id));
 
@@ -527,6 +601,35 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
         }
     }
 
+    // Offline FFmpeg fallback for local-only videos without Tenor source
+    if (poster_out.is_none() || preview_out.is_none()) && job.mime_type.starts_with("video/") {
+        if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(app_data_dir) {
+            let src = PathBuf::from(&job.local_path);
+            if poster_out.is_none() {
+                let ff_c = ff.clone();
+                let src_c = src.clone();
+                let p_c = poster_dest.clone();
+                if tokio::task::spawn_blocking(move || ffmpeg::make_video_poster(&ff_c, &src_c, &p_c))
+                    .await
+                    .map(|r| r.is_ok())
+                    .unwrap_or(false)
+                {
+                    poster_out = Some(poster_dest.to_string_lossy().to_string());
+                }
+            }
+            if preview_out.is_none() {
+                let p_c = preview_dest.clone();
+                if tokio::task::spawn_blocking(move || ffmpeg::make_video_webp(&ff, &src, &p_c))
+                    .await
+                    .map(|r| r.is_ok())
+                    .unwrap_or(false)
+                {
+                    preview_out = Some(preview_dest.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+
     let state = if poster_out.is_some() || preview_out.is_some() {
         1
     } else {
@@ -548,6 +651,7 @@ fn spawn_media_worker(
     app: AppHandle,
     db: Arc<Database>,
     http: reqwest::Client,
+    app_data_dir: PathBuf,
     notify: Arc<Notify>,
 ) {
     tauri::async_runtime::spawn(async move {
@@ -563,9 +667,10 @@ fn spawn_media_worker(
                 let permit = sem.clone().acquire_owned().await;
                 let db_c = db.clone();
                 let http_c = http.clone();
+                let dir_c = app_data_dir.clone();
                 handles.push(tokio::spawn(async move {
                     let _p = permit;
-                    process_job(&db_c, &http_c, job).await;
+                    process_job(&db_c, &http_c, &dir_c, job).await;
                 }));
             }
             for h in handles {
@@ -582,6 +687,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_drag::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -609,7 +715,13 @@ pub fn run() {
                 }
             }
 
-            spawn_media_worker(app.handle().clone(), db.clone(), http.clone(), media_notify.clone());
+            spawn_media_worker(
+                app.handle().clone(),
+                db.clone(),
+                http.clone(),
+                data_dir.clone(),
+                media_notify.clone(),
+            );
 
             let settings = db.get_settings().unwrap_or_default();
             let _ = register_shortcut(app.handle(), &settings.shortcut, last_target.clone());
@@ -727,6 +839,10 @@ pub fn run() {
             export_backup,
             restore_backup,
             factory_reset,
+            get_ffmpeg_status,
+            install_ffmpeg,
+            prepare_drag_file,
+            import_from_url,
             search_klipy_gifs,
             star_klipy_gif,
             use_klipy_gif,

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { Check, Copy, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { mediaUrl } from "../api";
@@ -36,6 +37,9 @@ export function MediaTile({
   const [copied, setCopied] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
+
+  const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const didDragRef = useRef(false);
 
   const isVideo = item.mimeType.startsWith("video/");
   const isInteracting = hovered || selected;
@@ -87,7 +91,41 @@ export function MediaTile({
     };
   }, []);
 
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    dragOriginRef.current = { x: e.clientX, y: e.clientY };
+    didDragRef.current = false;
+  };
+
+  const handleMouseMove = (e: React.MouseEvent) => {
+    const origin = dragOriginRef.current;
+    if (!origin || (e.buttons & 1) === 0) {
+      dragOriginRef.current = null;
+      return;
+    }
+    const dx = e.clientX - origin.x;
+    const dy = e.clientY - origin.y;
+    if (dx * dx + dy * dy >= 64) {
+      dragOriginRef.current = null;
+      didDragRef.current = true;
+      const dragFile = item.gifPath ?? item.localPath;
+      const dragIcon = item.posterPath ?? (!isVideo ? item.localPath : "");
+      if (dragIcon) {
+        startDrag({ item: [dragFile], icon: dragIcon, mode: "copy" }).catch(() => {});
+      }
+    }
+  };
+
+  const handleMouseUp = () => {
+    dragOriginRef.current = null;
+  };
+
   const handleClick = () => {
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
     setCopied(true);
     onUse(item);
     setTimeout(() => setCopied(false), 850);
@@ -105,8 +143,14 @@ export function MediaTile({
   return (
     <div
       ref={containerRef}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onMouseLeave={() => {
+        setHovered(false);
+        dragOriginRef.current = null;
+      }}
       onClick={handleClick}
       className={`group relative w-full overflow-hidden rounded-2xl cursor-pointer liquid-card ${
         compact ? "aspect-square" : "aspect-[4/3]"

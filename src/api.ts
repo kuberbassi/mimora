@@ -6,6 +6,8 @@ import type {
   Collection,
   ExternalGifResult,
   ExternalSearchResponse,
+  FfmpegStatus,
+  GifItem,
   ImportSummary,
   RestoreSummary,
   SearchResponse,
@@ -181,4 +183,20 @@ export async function starKlipyGif(item: ExternalGifResult): Promise<string> {
 
 export async function useKlipyGif(item: ExternalGifResult): Promise<string> {
   return invoke("use_klipy_gif", { item });
+}
+
+export async function getFfmpegStatus(): Promise<FfmpegStatus> {
+  return invoke("get_ffmpeg_status");
+}
+
+export async function installFfmpeg(): Promise<FfmpegStatus> {
+  return invoke("install_ffmpeg");
+}
+
+export async function prepareDragFile(gifId: string): Promise<string> {
+  return invoke("prepare_drag_file", { gifId });
+}
+
+export async function importFromUrl(url: string, favorite = false): Promise<GifItem> {
+  return invoke("import_from_url", { url, favorite });
 }

@@ -104,6 +104,12 @@ export interface RestoreSummary {
   apiKeyRestored: boolean;
 }
 
+export interface FfmpegStatus {
+  installed: boolean;
+  path: string | null;
+  source: string | null;
+}
+
 export interface ExternalGifResult {
   id: string;
   provider: string;

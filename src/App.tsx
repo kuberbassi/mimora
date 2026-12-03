@@ -7,6 +7,7 @@ import {
   Clock,
   CloudArrowDown,
   CloudArrowUp,
+  Cpu,
   Eye,
   EyeSlash,
   FilmStrip,
@@ -17,10 +18,12 @@ import {
   Heart,
   Keyboard,
   Lightning,
+  LinkSimple,
   MagnifyingGlass,
   Minus,
   PencilSimple,
   Plus,
+  Queue,
   ShieldCheck,
   SquaresFour,
   Stack,
@@ -40,8 +43,11 @@ import {
   factoryReset,
   getBackupInfo,
   getCategoryCounts,
+  getFfmpegStatus,
   getSettings,
   importFolder,
+  importFromUrl,
+  installFfmpeg,
   listCollections,
   removeFromCollection,
   renameCollection,
@@ -59,12 +65,14 @@ import { LiquidSelect } from "./components/LiquidSelect";
 import { LiquidToggle } from "./components/LiquidToggle";
 import { MediaTile } from "./components/MediaTile";
 import { formatShortcutTokens, ShortcutRecorder } from "./components/ShortcutRecorder";
+import { TriageView } from "./components/TriageView";
 import { VibeIcon } from "./components/VibeIcon";
 import type {
   AppSettings,
   BackupInfo,
   CategoryCounts,
   Collection,
+  FfmpegStatus,
   GifItem,
   PasteMode,
   UniverseId,
@@ -75,6 +83,7 @@ import { VIBES } from "./types";
 type NavSection =
   | "all"
   | "local"
+  | "triage"
   | "favorites"
   | "recent"
   | "collections"
@@ -131,6 +140,16 @@ export function App() {
     alwaysAnimateGrid: false,
   });
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
+  const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({
+    installed: false,
+    path: null,
+    source: null,
+  });
+  const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
+  const [urlModalOpen, setUrlModalOpen] = useState(false);
+  const [urlInput, setUrlInput] = useState("");
+  const [urlFavorite, setUrlFavorite] = useState(true);
+  const [importingUrl, setImportingUrl] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -183,9 +202,14 @@ export function App() {
 
       const [res, catCounts] = await Promise.all([
         searchGifs({
-          query,
+          query: section === "triage" ? undefined : query,
           universe: universeFilter,
-          vibe: hasCategoryFilters && selectedVibe !== "all" ? selectedVibe : undefined,
+          vibe:
+            section === "triage"
+              ? "general"
+              : hasCategoryFilters && selectedVibe !== "all"
+                ? selectedVibe
+                : undefined,
           sourceType: sourceFilter,
           favoritesOnly: section === "favorites",
           recentOnly: section === "recent",
@@ -207,12 +231,16 @@ export function App() {
 
   useEffect(() => {
     getSettings().then(setSettings).catch(console.error);
+    getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
     refreshBackupInfo();
   }, []);
 
   useEffect(() => {
     refreshLibrary(true);
-    if (section === "settings") refreshBackupInfo();
+    if (section === "settings") {
+      refreshBackupInfo();
+      getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
+    }
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
   useEffect(() => {
@@ -418,12 +446,53 @@ export function App() {
     }
   };
 
+  const handleInstallFfmpeg = async () => {
+    setInstallingFfmpeg(true);
+    showToast("Downloading FFmpeg sidecar...");
+    try {
+      const st = await installFfmpeg();
+      setFfmpegStatus(st);
+      showToast("FFmpeg installed for offline conversion");
+    } catch (e) {
+      showToast(`FFmpeg install failed: ${String(e)}`);
+    } finally {
+      setInstallingFfmpeg(false);
+    }
+  };
+
+  const handleImportUrl = async (rawUrl?: string) => {
+    const targetUrl = (rawUrl ?? urlInput).trim();
+    if (!targetUrl) return;
+    setImportingUrl(true);
+    try {
+      const item = await importFromUrl(targetUrl, urlFavorite);
+      setUrlInput("");
+      setUrlModalOpen(false);
+      if (rawUrl) setQuery("");
+      showToast(`Imported "${item.title}"`);
+      refreshBackupInfo();
+      await refreshLibrary(true);
+    } catch (e) {
+      showToast(`Import failed: ${String(e)}`);
+    } finally {
+      setImportingUrl(false);
+    }
+  };
+
   const countForVibe = (id: string) =>
     counts.vibes.find((v) => v.vibe === id)?.count ?? 0;
 
-  const navItems: { id: NavSection; label: string; icon: React.ReactNode }[] = [
+  const generalCount = countForVibe("general");
+
+  const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "all", label: "Library", icon: <SquaresFour size={16} weight="duotone" /> },
     { id: "local", label: "Local", icon: <HardDrives size={16} weight="duotone" /> },
+    {
+      id: "triage",
+      label: "Triage",
+      icon: <Queue size={16} weight="duotone" />,
+      badge: generalCount > 0 ? generalCount : undefined,
+    },
     { id: "favorites", label: "Favourites", icon: <Heart size={16} weight="duotone" /> },
     { id: "recent", label: "Recently Used", icon: <Clock size={16} weight="duotone" /> },
     { id: "collections", label: "Collections", icon: <Stack size={16} weight="duotone" /> },
@@ -481,7 +550,7 @@ export function App() {
             </span>
           </div>
 
-          {section !== "discover" && section !== "settings" && (
+          {section !== "discover" && section !== "settings" && section !== "triage" && (
             <div className="relative w-full max-w-md mx-4">
               <MagnifyingGlass
                 size={15}
@@ -492,7 +561,7 @@ export function App() {
                 ref={searchInputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by meaning, anime, character, or mood (press /)"
+                placeholder="Search or paste a GIF link (press /)"
                 className="w-full rounded-full liquid-pill py-1.5 pl-9 pr-8 text-xs text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
               />
               {query && (
@@ -515,6 +584,14 @@ export function App() {
             >
               <Lightning size={14} weight="duotone" className="text-violet-300" />
               Quick Picker
+            </button>
+            <button
+              type="button"
+              onClick={() => setUrlModalOpen(true)}
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-3 py-1.5 text-xs font-medium text-white/90 hover:bg-white/15 transition-colors"
+            >
+              <LinkSimple size={14} weight="duotone" className="text-violet-300" />
+              Import URL
             </button>
             <button
               type="button"
@@ -566,9 +643,16 @@ export function App() {
                         className="absolute inset-0 rounded-xl liquid-pill-active"
                       />
                     )}
-                    <span className="relative z-10 flex items-center gap-2.5">
-                      {item.icon}
-                      {item.label}
+                    <span className="relative z-10 flex w-full items-center justify-between gap-2">
+                      <span className="flex items-center gap-2.5">
+                        {item.icon}
+                        {item.label}
+                      </span>
+                      {item.badge !== undefined && (
+                        <span className="rounded-full bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-violet-200">
+                          {item.badge}
+                        </span>
+                      )}
                     </span>
                   </button>
                 );
@@ -766,7 +850,21 @@ export function App() {
               </div>
             )}
 
-            {searchSuggestion && query.trim() && section !== "discover" && section !== "settings" && (
+            {query.trim().startsWith("http") && section !== "discover" && section !== "settings" && (
+              <div className="mb-2.5 flex items-center justify-between gap-2 rounded-2xl liquid-bar px-3.5 py-2 text-xs text-white/80 shrink-0">
+                <span className="truncate">Detected GIF/Media link: {query.trim()}</span>
+                <button
+                  type="button"
+                  disabled={importingUrl}
+                  onClick={() => handleImportUrl(query)}
+                  className="shrink-0 rounded-full liquid-pill-active px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {importingUrl ? "Importing..." : "Import URL"}
+                </button>
+              </div>
+            )}
+
+            {searchSuggestion && query.trim() && !query.trim().startsWith("http") && section !== "discover" && section !== "settings" && section !== "triage" && (
               <div className="mb-2.5 flex items-center gap-2 rounded-2xl liquid-bar px-3.5 py-2 text-xs text-white/70 shrink-0">
                 <span>Did you mean</span>
                 <button
@@ -779,7 +877,13 @@ export function App() {
               </div>
             )}
 
-            {section === "discover" ? (
+            {section === "triage" ? (
+              <TriageView
+                items={gifs}
+                onUpdated={() => refreshLibrary(false)}
+                onToast={showToast}
+              />
+            ) : section === "discover" ? (
               <DiscoverView
                 onStarred={(msg) => {
                   showToast(msg);
@@ -963,6 +1067,46 @@ export function App() {
                         Factory Reset
                       </motion.button>
                     </div>
+                  </div>
+
+                  {/* Offline Media Engine (FFmpeg Sidecar) */}
+                  <div className="liquid-surface rounded-2xl p-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Cpu size={17} weight="duotone" className="text-violet-300" />
+                        <h2 className="text-sm font-semibold tracking-tight text-white">
+                          Offline Media Engine (FFmpeg)
+                        </h2>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                          ffmpegStatus.installed
+                            ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/25"
+                            : "bg-white/10 text-white/55 border border-white/10"
+                        }`}
+                      >
+                        {ffmpegStatus.installed
+                          ? `Ready (${ffmpegStatus.source})`
+                          : "Not installed"}
+                      </span>
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-white/55">
+                      Converts local-only MP4/WebM clips to GIF (and back to MP4 for WhatsApp) completely offline without needing Tenor URLs.
+                    </p>
+
+                    {!ffmpegStatus.installed && (
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        disabled={installingFfmpeg}
+                        onClick={handleInstallFfmpeg}
+                        className="rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {installingFfmpeg ? "Installing FFmpeg..." : "1-Click Install FFmpeg"}
+                      </motion.button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1175,6 +1319,80 @@ export function App() {
                       Save
                     </button>
                   </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Import URL Modal */}
+        <AnimatePresence>
+          {urlModalOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+              onClick={() => setUrlModalOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.94, opacity: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                onClick={(e) => e.stopPropagation()}
+                className="liquid-shell w-full max-w-md rounded-3xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-white">Import GIF from URL</h3>
+                  <button
+                    type="button"
+                    onClick={() => setUrlModalOpen(false)}
+                    className="rounded-full p-1 text-white/60 hover:bg-white/10 hover:text-white"
+                  >
+                    <X size={16} weight="bold" />
+                  </button>
+                </div>
+
+                <div>
+                  <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+                    Paste direct GIF, Google Images, Tenor, or KLIPY link
+                  </span>
+                  <input
+                    autoFocus
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleImportUrl();
+                    }}
+                    placeholder="https://..."
+                    className="h-10 w-full rounded-xl liquid-pill px-3.5 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                  />
+                </div>
+
+                <LiquidToggle
+                  checked={urlFavorite}
+                  onChange={setUrlFavorite}
+                  label="Star to Favourites"
+                  description="Adds imported reaction straight to Favourites"
+                />
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setUrlModalOpen(false)}
+                    className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/80"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={importingUrl || !urlInput.trim()}
+                    onClick={() => handleImportUrl()}
+                    className="rounded-full liquid-pill-active px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    {importingUrl ? "Importing..." : "Import"}
+                  </button>
                 </div>
               </motion.div>
             </motion.div>
