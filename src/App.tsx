@@ -823,7 +823,7 @@ export function App() {
                       </div>
                     </div>
 
-                    <div className="space-y-1.5 pt-1 border-t border-white/[0.06]">
+                    <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
                       <LiquidToggle
                         checked={settings.autoPaste}
                         onChange={(val) => setSettings({ ...settings, autoPaste: val })}
@@ -843,8 +843,8 @@ export function App() {
                         onChange={(val) =>
                           setSettings({ ...settings, alwaysAnimateGrid: val })
                         }
-                        label="Animate all grid tiles"
-                        description="Plays visible previews continuously"
+                        label="Full HD video playback in grid"
+                        description="Runs local HD video decoders on all visible tiles"
                       />
                     </div>
                   </div>
@@ -873,7 +873,7 @@ export function App() {
                               setSettings({ ...settings, klipyApiKey: e.target.value })
                             }
                             placeholder="Paste KLIPY key..."
-                            className="h-9 w-full rounded-xl liquid-pill pl-3.5 pr-10 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                            className="h-10 w-full rounded-xl liquid-pill pl-3.5 pr-10 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                           />
                           <button
                             type="button"
@@ -889,7 +889,7 @@ export function App() {
                           whileTap={{ scale: 0.96 }}
                           onClick={handleTestKlipyKey}
                           disabled={testingKey}
-                          className="h-9 rounded-xl liquid-pill px-4 text-xs font-medium text-violet-200 hover:bg-white/10 disabled:opacity-50"
+                          className="h-10 rounded-xl liquid-pill px-4 text-xs font-medium text-violet-200 hover:bg-white/10 disabled:opacity-50"
                         >
                           {testingKey ? "Checking..." : "Verify"}
                         </motion.button>

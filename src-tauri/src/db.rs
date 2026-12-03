@@ -679,7 +679,9 @@ impl Database {
         let mut stmt = conn
             .prepare(
                 "SELECT id, local_path, mime_type, source_url FROM gifs
-                 WHERE media_state = 0 ORDER BY use_count DESC, created_at DESC LIMIT ?1",
+                 WHERE media_state = 0
+                    OR (preview_path IS NULL AND source_url IS NOT NULL AND media_state = 1)
+                 ORDER BY use_count DESC, created_at DESC LIMIT ?1",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt

@@ -49,7 +49,7 @@ export function LiquidSelect<T extends string = string>({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`flex w-full items-center justify-between gap-2 rounded-xl liquid-pill px-3.5 py-2 text-left text-xs text-white transition-all hover:bg-white/[0.08] ${
+        className={`flex h-10 w-full items-center justify-between gap-2 rounded-xl liquid-pill px-3.5 text-left text-xs text-white transition-all hover:bg-white/[0.08] ${
           open ? "ring-1 ring-violet-400/60" : ""
         }`}
       >

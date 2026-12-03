@@ -178,3 +178,7 @@ export async function searchKlipyGifs(
 export async function starKlipyGif(item: ExternalGifResult): Promise<string> {
   return invoke("star_klipy_gif", { item });
 }
+
+export async function useKlipyGif(item: ExternalGifResult): Promise<string> {
+  return invoke("use_klipy_gif", { item });
+}

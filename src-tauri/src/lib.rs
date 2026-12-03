@@ -395,7 +395,66 @@ async fn star_klipy_gif(
     let (gif_id, _) = res?;
     state.db.set_favorite(&gif_id, true)?;
     state.media_notify.notify_one();
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
     Ok(gif_id)
+}
+
+/// Used from Quick Picker Discover tab: pastes a KLIPY GIF directly into Discord/WhatsApp/etc.
+#[tauri::command]
+async fn use_klipy_gif(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    item: ExternalGifResult,
+) -> Result<String, String> {
+    let settings = state.db.get_settings().unwrap_or_default();
+    let target = state
+        .last_target
+        .lock()
+        .map(|t| t.clone())
+        .unwrap_or_default();
+
+    let temp_dir = state.db.media_dir.join("_tmp");
+    let downloaded = providers::download_to_temp(&item.download_url, &item.title, &temp_dir).await?;
+    let res = state.db.import_single_file(
+        &downloaded,
+        true,
+        Some("klipy"),
+        Some(&item.download_url),
+        Some(&item.download_url),
+        &item.tags,
+    );
+    let _ = std::fs::remove_file(&downloaded);
+    let (gif_id, _) = res?;
+    state.media_notify.notify_one();
+
+    let gif_item = state.db.get_gif(&gif_id)?;
+    let mode = settings.paste_mode.as_str();
+    let outcome = if mode == "link" || (mode == "smart" && target.is_discord()) {
+        clipboard_win::copy_text(&item.download_url)?;
+        "link".to_string()
+    } else if mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram()) {
+        let mp4 = ensure_mp4_file(&state.db, &state.http, &gif_item).await?;
+        clipboard_win::copy_file(&mp4)?;
+        "mp4".to_string()
+    } else {
+        clipboard_win::copy_file(&gif_item.local_path)?;
+        "file".to_string()
+    };
+
+    let _ = state.db.record_usage(&gif_id);
+    if let Some(picker) = app.get_webview_window("picker") {
+        let _ = picker.hide();
+    }
+    if settings.auto_paste {
+        let hwnd = target.hwnd;
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(75));
+            clipboard_win::focus(hwnd);
+            std::thread::sleep(std::time::Duration::from_millis(65));
+            clipboard_win::send_ctrl_v();
+        });
+    }
+    Ok(outcome)
 }
 
 fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<ForegroundTarget>>) {
@@ -433,10 +492,14 @@ fn register_shortcut(
 
 async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
     let poster_dest = db.media_dir.join("posters").join(format!("{}.png", job.id));
+    let preview_dest = db.media_dir.join("previews").join(format!("{}_hd.webp", job.id));
 
     let mut poster_out: Option<String> = poster_dest
         .is_file()
         .then(|| poster_dest.to_string_lossy().to_string());
+    let mut preview_out: Option<String> = preview_dest
+        .is_file()
+        .then(|| preview_dest.to_string_lossy().to_string());
 
     if let Some(src) = &job.source_url {
         if let Some(tref) = TenorRef::parse(src) {
@@ -446,6 +509,13 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
                     .is_ok()
             {
                 poster_out = Some(poster_dest.to_string_lossy().to_string());
+            }
+            if preview_out.is_none()
+                && media::download(http, &tref.grid_webp(), &preview_dest)
+                    .await
+                    .is_ok()
+            {
+                preview_out = Some(preview_dest.to_string_lossy().to_string());
             }
         }
     }
@@ -457,11 +527,21 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
         }
     }
 
-    let state = if poster_out.is_some() { 1 } else { 2 };
+    let state = if poster_out.is_some() || preview_out.is_some() {
+        1
+    } else {
+        2
+    };
     let phash = poster_out
         .as_deref()
         .and_then(|p| media::compute_dhash(Path::new(p)));
-    let _ = db.set_media(&job.id, poster_out.as_deref(), None, phash.as_deref(), state);
+    let _ = db.set_media(
+        &job.id,
+        poster_out.as_deref(),
+        preview_out.as_deref(),
+        phash.as_deref(),
+        state,
+    );
 }
 
 fn spawn_media_worker(
@@ -649,6 +729,7 @@ pub fn run() {
             factory_reset,
             search_klipy_gifs,
             star_klipy_gif,
+            use_klipy_gif,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mimora");

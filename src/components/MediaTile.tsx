@@ -34,44 +34,48 @@ export function MediaTile({
   const [inView, setInView] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [posterLoaded, setPosterLoaded] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
 
   const isVideo = item.mimeType.startsWith("video/");
-  const shouldAnimate = alwaysAnimate || hovered || selected;
+  const isInteracting = hovered || selected;
   const vibeMeta = VIBES.find((v) => v.id === item.primaryVibe);
 
   const posterSrc = item.posterPath ? mediaUrl(item.posterPath) : null;
+  const previewSrc = item.previewPath ? mediaUrl(item.previewPath) : null;
   const rawSrc = mediaUrl(item.localPath);
 
+  // Live viewport tracking: animate lightweight WebP/GIF when visible, pause when scrolled off-screen
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setInView(true);
-          observer.disconnect();
-        }
+        setInView(Boolean(entries[0]?.isIntersecting));
       },
-      { rootMargin: "260px" }
+      { rootMargin: "120px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
+    if (selected && containerRef.current) {
+      containerRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [selected]);
+
+  useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
-    if (shouldAnimate) {
+    if (isInteracting || (alwaysAnimate && inView)) {
       vid.play().catch(() => {});
     } else {
       vid.pause();
       setVideoReady(false);
     }
-  }, [shouldAnimate]);
+  }, [isInteracting, alwaysAnimate, inView]);
 
-  // Release WebView2 media decoder buffers immediately when unmounting
   useEffect(() => {
     return () => {
       const vid = videoRef.current;
@@ -89,8 +93,14 @@ export function MediaTile({
     setTimeout(() => setCopied(false), 850);
   };
 
-  const staticImgSrc = posterSrc ?? (!isVideo ? rawSrc : null);
-  const mountHdVideo = inView && isVideo && (shouldAnimate || !posterSrc);
+  // Visible tiles play smooth animated WebP (AAAA1) or native GIF just like Discover; off-screen revert to poster
+  const activeImgSrc = inView
+    ? previewSrc ?? posterSrc ?? (!isVideo ? rawSrc : null)
+    : posterSrc ?? (!isVideo ? rawSrc : null);
+
+  // Hover or selection plays crisp 720p+ local HD video overlay
+  const mountHdVideo =
+    inView && isVideo && (isInteracting || (alwaysAnimate && !previewSrc) || !activeImgSrc);
 
   return (
     <div
@@ -102,23 +112,23 @@ export function MediaTile({
         compact ? "aspect-square" : "aspect-[4/3]"
       } ${
         selected
-          ? "ring-2 ring-violet-400/90 shadow-[0_0_20px_rgba(167,139,250,0.4)]"
+          ? "ring-2 ring-violet-400/95 shadow-[0_0_20px_rgba(167,139,250,0.45)]"
           : ""
       }`}
     >
-      {!inView ? (
+      {!inView && !posterSrc ? (
         <div className="h-full w-full bg-white/[0.03]" />
       ) : (
         <>
-          {staticImgSrc && (
+          {activeImgSrc && (
             <img
-              src={staticImgSrc}
+              src={activeImgSrc}
               alt={item.title}
               loading="lazy"
               decoding="async"
-              onLoad={() => setPosterLoaded(true)}
+              onLoad={() => setImgLoaded(true)}
               className={`h-full w-full object-cover transition-opacity duration-200 ${
-                posterLoaded ? "opacity-100" : "opacity-0"
+                imgLoaded ? "opacity-100" : "opacity-0"
               }`}
             />
           )}
@@ -129,22 +139,18 @@ export function MediaTile({
               src={rawSrc}
               muted
               loop
-              autoPlay={shouldAnimate}
+              autoPlay={isInteracting || alwaysAnimate}
               playsInline
-              preload={shouldAnimate ? "auto" : "metadata"}
+              preload={isInteracting ? "auto" : "metadata"}
               onCanPlay={() => setVideoReady(true)}
               onLoadedData={() => setVideoReady(true)}
               className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-150 ${
-                shouldAnimate && videoReady
-                  ? "opacity-100"
-                  : !staticImgSrc && videoReady
-                    ? "opacity-100"
-                    : "opacity-0"
+                (isInteracting || !activeImgSrc) && videoReady ? "opacity-100" : "opacity-0"
               }`}
             />
           )}
 
-          {!posterLoaded && !videoReady && (
+          {!imgLoaded && !videoReady && (
             <div className="absolute inset-0 animate-pulse bg-white/[0.04]" />
           )}
         </>
@@ -159,6 +165,21 @@ export function MediaTile({
           </span>
         )}
         <div className="ml-auto flex items-center gap-1 pointer-events-auto">
+          {onRemoveFromCollection && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.88 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveFromCollection(item);
+              }}
+              aria-label="Remove from pack"
+              className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-amber-200 hover:text-white hover:bg-rose-500/80 border border-white/15"
+            >
+              <MinusCircle size={13} weight="bold" />
+            </motion.button>
+          )}
           {onCopyLink && item.shareUrl && (
             <motion.button
               type="button"
@@ -174,21 +195,6 @@ export function MediaTile({
               className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-violet-200 hover:text-white hover:bg-violet-600/80 border border-white/15"
             >
               <LinkSimple size={13} weight="bold" />
-            </motion.button>
-          )}
-          {onRemoveFromCollection && (
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.12 }}
-              whileTap={{ scale: 0.88 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onRemoveFromCollection(item);
-              }}
-              aria-label="Remove from pack"
-              className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-amber-200 hover:text-white hover:bg-rose-500/80 border border-white/15"
-            >
-              <MinusCircle size={13} weight="bold" />
             </motion.button>
           )}
           {onEdit && (

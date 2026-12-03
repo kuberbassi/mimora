@@ -90,7 +90,7 @@ export function ShortcutRecorder({ value, onConfirm }: ShortcutRecorderProps) {
           setRecording(true);
         }
       }}
-      className={`flex h-9 w-full items-center justify-between gap-2 rounded-xl px-3 transition-all ${
+      className={`flex h-10 w-full items-center justify-between gap-2 rounded-xl px-3.5 transition-all ${
         recording
           ? "liquid-pill-active ring-1 ring-violet-300/70 cursor-default"
           : "liquid-pill cursor-pointer hover:bg-white/[0.08]"

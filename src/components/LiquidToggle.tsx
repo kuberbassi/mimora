@@ -19,7 +19,7 @@ export function LiquidToggle({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="group flex w-full items-center justify-between gap-4 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.04]"
+      className="group flex w-full items-center justify-between gap-4 rounded-xl px-1 py-2 text-left transition-colors hover:bg-white/[0.03]"
     >
       {(label || description) && (
         <div className="space-y-0.5">
