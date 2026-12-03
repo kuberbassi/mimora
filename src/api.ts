@@ -146,6 +146,10 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   return invoke("save_settings", { settings });
 }
 
+export async function clearRecentHistory(): Promise<void> {
+  return invoke("clear_recent_history");
+}
+
 export async function testKlipyKey(apiKey: string): Promise<boolean> {
   return invoke("test_klipy_key", { apiKey });
 }
@@ -181,8 +185,11 @@ export async function starKlipyGif(item: ExternalGifResult): Promise<string> {
   return invoke("star_klipy_gif", { item });
 }
 
-export async function useKlipyGif(item: ExternalGifResult): Promise<string> {
-  return invoke("use_klipy_gif", { item });
+export async function useKlipyGif(
+  item: ExternalGifResult,
+  fromPicker = true
+): Promise<string> {
+  return invoke("use_klipy_gif", { item, fromPicker });
 }
 
 export async function getFfmpegStatus(): Promise<FfmpegStatus> {

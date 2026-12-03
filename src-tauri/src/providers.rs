@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -22,6 +23,7 @@ pub struct ExternalSearchResponse {
 }
 
 pub async fn search_klipy(
+    client: &reqwest::Client,
     api_key: &str,
     query: &str,
     page: usize,
@@ -30,7 +32,6 @@ pub async fn search_klipy(
     if api_key.trim().is_empty() {
         return Err("Add your free KLIPY API key in Settings (klipy.com)".to_string());
     }
-    let client = reqwest::Client::new();
     let base = format!("https://api.klipy.com/api/v1/{}", api_key.trim());
     let url = if query.trim().is_empty() {
         format!("{base}/gifs/trending")
@@ -61,6 +62,7 @@ pub async fn search_klipy(
         .cloned()
         .unwrap_or_default();
 
+    let mut seen = HashSet::new();
     let results: Vec<ExternalGifResult> = data
         .into_iter()
         .filter_map(|item| {
@@ -69,6 +71,9 @@ pub async fn search_klipy(
                 .map(|s| s.to_string())
                 .or_else(|| item["id"].as_i64().map(|n| n.to_string()))
                 .or_else(|| item["slug"].as_str().map(|s| s.to_string()))?;
+            if !seen.insert(id.clone()) {
+                return None;
+            }
             let title = item["title"]
                 .as_str()
                 .or_else(|| item["slug"].as_str())
@@ -116,12 +121,12 @@ pub async fn search_klipy(
 }
 
 pub async fn download_to_temp(
+    client: &reqwest::Client,
     url: &str,
     title: &str,
     temp_dir: &Path,
 ) -> Result<std::path::PathBuf, String> {
     fs::create_dir_all(temp_dir).map_err(|e| e.to_string())?;
-    let client = reqwest::Client::new();
     let res = client
         .get(url)
         .send()

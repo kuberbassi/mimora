@@ -253,12 +253,12 @@ fn extract_media_from_html(html: &str) -> Option<String> {
             if let Some(http_idx) = slice.find("https://") {
                 let rest = &slice[http_idx..];
                 let end = rest.find(['"', '\'', ' ', '<', '>']).unwrap_or(rest.len());
-                let cand = &rest[..end];
+                let cand = rest[..end].replace("&amp;", "&");
                 if [".gif", ".mp4", ".webm", ".webp"]
                     .iter()
                     .any(|ext| cand.to_lowercase().contains(ext))
                 {
-                    return Some(cand.to_string());
+                    return Some(cand);
                 }
             }
         }
@@ -269,13 +269,13 @@ fn extract_media_from_html(html: &str) -> Option<String> {
         let abs = start + rel;
         let rest = &html[abs..html.len().min(abs + 400)];
         let end = rest.find(['"', '\'', ' ', '<', '>', '\\']).unwrap_or(rest.len());
-        let cand = &rest[..end];
+        let cand = rest[..end].replace("&amp;", "&");
         let lower = cand.to_lowercase();
         if [".gif", ".mp4", ".webm", ".webp"]
             .iter()
             .any(|ext| lower.ends_with(ext) || lower.contains(&format!("{ext}?")))
         {
-            return Some(cand.to_string());
+            return Some(cand);
         }
         start = abs + 8;
     }
@@ -291,7 +291,7 @@ mod tests {
         let g = "https://www.google.com/imgres?imgurl=https%3A%2F%2Fmedia.tenor.com%2Fabc%2Fcat.gif&tbnid=123";
         assert_eq!(unwrap_google_url(g), "https://media.tenor.com/abc/cat.gif");
 
-        let html = r#"<html><meta property="og:image" content="https://example.com/funny-dance.gif"></html>"#;
-        assert_eq!(extract_media_from_html(html).as_deref(), Some("https://example.com/funny-dance.gif"));
+        let html = r#"<html><meta property="og:image" content="https://example.com/funny-dance.gif?a=1&amp;b=2"></html>"#;
+        assert_eq!(extract_media_from_html(html).as_deref(), Some("https://example.com/funny-dance.gif?a=1&b=2"));
     }
 }

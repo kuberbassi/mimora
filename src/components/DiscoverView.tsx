@@ -1,15 +1,23 @@
 import { useEffect, useRef, useState } from "react";
-import { Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
+import { Check, Copy, Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { matchOwnedUrls, searchKlipyGifs, starKlipyGif, toggleFavorite } from "../api";
+import {
+  matchOwnedUrls,
+  searchKlipyGifs,
+  starKlipyGif,
+  toggleFavorite,
+  useKlipyGif,
+} from "../api";
 import type { ExternalGifResult } from "../types";
+import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
 interface DiscoverViewProps {
   onStarred: (msg: string) => void;
+  onToast: (msg: string) => void;
   onOpenSettings: () => void;
 }
 
-export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
+export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverViewProps) {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [results, setResults] = useState<ExternalGifResult[]>([]);
@@ -19,13 +27,17 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starredMap, setStarredMap] = useState<Record<string, string>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
       setDebouncedQuery(query);
       setPage(1);
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     }, 360);
     return () => clearTimeout(t);
   }, [query]);
@@ -42,7 +54,11 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
       try {
         const res = await searchKlipyGifs(debouncedQuery, page);
         if (cancelled) return;
-        setResults((prev) => (page === 1 ? res.results : [...prev, ...res.results]));
+        setResults((prev) => {
+          if (page === 1) return res.results;
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...res.results.filter((r) => !seen.has(r.id))];
+        });
         setHasMore(res.hasMore);
         const urls = res.results.map((r) => r.downloadUrl);
         if (urls.length > 0) {
@@ -78,20 +94,22 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
     };
   }, [debouncedQuery, page]);
 
-  useEffect(() => {
-    const el = sentinelRef.current;
-    if (!el || !hasMore || loading || loadingMore) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setPage((p) => p + 1);
-        }
-      },
-      { rootMargin: "320px" }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [hasMore, loading, loadingMore, results.length]);
+  const handleUseDirect = async (item: ExternalGifResult) => {
+    try {
+      const mode = await useKlipyGif(item, false);
+      setCopiedId(item.id);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 850);
+      onToast(
+        mode === "link"
+          ? `Copied KLIPY GIF URL for "${item.title}"`
+          : mode === "mp4"
+            ? `Copied MP4 loop for "${item.title}"`
+            : `Copied GIF file for "${item.title}"`
+      );
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
 
   const handleToggleStar = async (item: ExternalGifResult) => {
     try {
@@ -133,9 +151,14 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
           />
         </div>
 
-        <span className="rounded-full liquid-bar px-3 py-1 text-[11px] font-medium text-white/65">
-          Powered by KLIPY
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-white/45">
+            Click to copy • Star to save
+          </span>
+          <span className="rounded-full liquid-bar px-3 py-1 text-[11px] font-medium text-white/70">
+            Powered by KLIPY
+          </span>
+        </div>
       </div>
 
       {error && (
@@ -147,7 +170,7 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
           <button
             type="button"
             onClick={onOpenSettings}
-            className="rounded-full bg-white/15 px-3.5 py-1 text-xs font-semibold text-white hover:bg-white/25"
+            className="rounded-full liquid-pill px-3.5 py-1 text-xs font-semibold text-white"
           >
             Open Settings
           </button>
@@ -161,72 +184,81 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
           ))}
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto px-1 pt-1 pr-2">
-          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 content-start pb-6">
-            {results.map((item) => {
-              const isStarred = Boolean(starredMap[item.id]);
-              return (
-                <div
-                  key={item.id}
-                  onClick={() => handleToggleStar(item)}
-                  className="group relative aspect-[4/3] overflow-hidden rounded-2xl cursor-pointer liquid-card"
+        <VirtualMediaGrid
+          items={results}
+          variant="main"
+          scrollContainerRef={scrollContainerRef}
+          hasMore={hasMore && !loading && !loadingMore}
+          onEndReached={() => setPage((p) => p + 1)}
+          getKey={(item, idx) => `${item.id}-${idx}`}
+          renderItem={(item) => {
+            const isStarred = Boolean(starredMap[item.id]);
+            const isCopied = copiedId === item.id;
+            return (
+              <div
+                onClick={() => handleUseDirect(item)}
+                className="group relative aspect-[4/3] overflow-hidden rounded-2xl cursor-pointer liquid-card"
+              >
+                <img
+                  src={item.previewUrl}
+                  alt={item.title}
+                  loading="eager"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.15, rotate: isStarred ? 0 : 12 }}
+                  whileTap={{ scale: 0.85 }}
+                  transition={{ type: "spring", stiffness: 520, damping: 22 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleToggleStar(item);
+                  }}
+                  aria-label={isStarred ? "Remove from Favourites" : "Star to Favourites"}
+                  className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-all duration-200 ${
+                    isStarred
+                      ? "bg-amber-400 border-amber-200/80 text-black opacity-100 shadow-[0_0_16px_rgba(251,191,36,0.55)]"
+                      : "bg-black/60 border-white/15 text-amber-300/85 hover:text-amber-300 hover:bg-black/80 hover:border-amber-300/50 hover:shadow-[0_0_12px_rgba(251,191,36,0.3)] opacity-0 group-hover:opacity-100"
+                  }`}
                 >
-                  <img
-                    src={item.previewUrl}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
+                  <Star size={14} weight={isStarred ? "fill" : "bold"} />
+                </motion.button>
 
-                  {/* Interactive Discord-style Star button (no ugly browser title popup) */}
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.15, rotate: isStarred ? 0 : 12 }}
-                    whileTap={{ scale: 0.85 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleStar(item);
-                    }}
-                    aria-label={isStarred ? "Unstar from Favourites" : "Star to Favourites"}
-                    className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-colors duration-200 ${
-                      isStarred
-                        ? "bg-amber-400 border-amber-200/80 text-black opacity-100 shadow-[0_0_16px_rgba(251,191,36,0.55)]"
-                        : "bg-black/60 border-white/15 text-amber-300/85 hover:text-amber-300 hover:bg-black/80 hover:border-amber-300/50 hover:shadow-[0_0_12px_rgba(251,191,36,0.3)] opacity-0 group-hover:opacity-100"
-                    }`}
-                  >
-                    <Star size={14} weight={isStarred ? "fill" : "bold"} />
-                  </motion.button>
-
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="truncate text-[11px] font-medium text-white/95">
-                        {item.title}
-                      </p>
-                      <span className="shrink-0 text-[10px] font-medium text-amber-300/90">
-                        {isStarred ? "Starred" : "Star"}
-                      </span>
-                    </div>
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-[11px] font-medium text-white/95">
+                      {item.title}
+                    </p>
+                    <span className="shrink-0 rounded-full bg-white/15 p-1 text-white">
+                      {isCopied ? (
+                        <Check size={12} weight="bold" className="text-emerald-300" />
+                      ) : (
+                        <Copy size={12} weight="bold" />
+                      )}
+                    </span>
                   </div>
                 </div>
-              );
-            })}
-          </div>
 
-          {hasMore && (
-            <div ref={sentinelRef} className="flex justify-center py-4">
-              <button
-                type="button"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={loadingMore}
-                className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/75 hover:text-white disabled:opacity-50"
-              >
-                {loadingMore ? "Loading more from KLIPY..." : "Load more GIFs"}
-              </button>
-            </div>
-          )}
-        </div>
+                {isCopied && (
+                  <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-violet-600/35 backdrop-blur-[2px]">
+                    <div className="rounded-full bg-black/80 px-3 py-1 text-xs font-semibold text-white border border-white/25 shadow-lg">
+                      Ready
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          }}
+          footer={
+            loadingMore ? (
+              <div className="flex h-10 items-center justify-center">
+                <span className="text-[11px] font-medium text-white/45">Loading more...</span>
+              </div>
+            ) : undefined
+          }
+        />
       )}
     </div>
   );

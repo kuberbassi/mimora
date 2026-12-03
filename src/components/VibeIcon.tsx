@@ -6,6 +6,7 @@ import {
   HandWaving,
   Heart,
   Lightning,
+  PersonSimple,
   SmileyWink,
   SquaresFour,
   Tag,
@@ -36,6 +37,8 @@ export function VibeIcon({
       return <Heart size={size} weight={weight} />;
     case "reply":
       return <HandWaving size={size} weight={weight} />;
+    case "me_irl":
+      return <PersonSimple size={size} weight={weight} />;
     case "general":
       return <Tag size={size} weight={weight} />;
     default:

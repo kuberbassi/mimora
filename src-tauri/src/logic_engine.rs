@@ -126,6 +126,17 @@ const VIBE_RULES: &[VibeRule] = &[
             "focused", "stay", "miyagi", "might", "marshmello", "roord", "davie", "tea", "hat",
         ],
     },
+    VibeRule {
+        id: "me_irl",
+        words: &[
+            "irl", "meirl", "pov", "sleep", "sleeping", "bed", "nap", "wake", "waking", "coffee",
+            "chai", "eat", "eating", "cooking", "food", "hungry", "gaming", "gamer", "game",
+            "coding", "programming", "typing", "laptop", "computer", "work", "working", "office",
+            "study", "studying", "exam", "homework", "driving", "car", "walking", "running", "gym",
+            "workout", "shower", "phone", "scrolling", "doomscrolling", "waiting", "chilling",
+            "relax", "listening", "music", "headphones", "busy", "overtime", "zoning", "daydream",
+        ],
+    },
 ];
 
 static SYNONYMS: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
@@ -157,6 +168,11 @@ static SYNONYMS: LazyLock<HashMap<&'static str, &'static [&'static str]>> = Lazy
     m.insert("desi", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh", "golmaal", "jhakaas"]);
     m.insert("indian", &["carryminati", "kapil", "diljit", "arpit", "ashish", "bassi", "amitabh", "golmaal", "jhakaas"]);
     m.insert("dance", &["dancing", "bruno", "michael", "kpop", "blackpink", "party", "gangnam"]);
+    m.insert("irl", &["me_irl", "meirl", "pov", "coding", "gaming", "sleeping", "working", "coffee", "studying"]);
+    m.insert("meirl", &["me_irl", "irl", "pov", "busy", "tired", "mood", "gaming", "coding"]);
+    m.insert("coding", &["me_irl", "typing", "laptop", "computer", "work", "programming"]);
+    m.insert("gaming", &["me_irl", "gamer", "game", "laptop", "computer"]);
+    m.insert("sleeping", &["me_irl", "sleep", "bed", "nap", "tired"]);
     m
 });
 
@@ -199,7 +215,7 @@ fn hex_val(b: u8) -> Option<u8> {
 pub fn tokenize(input: &str) -> Vec<String> {
     let lower = decode_percent(input).to_lowercase();
     let stem = match lower.rsplit_once('.') {
-        Some((s, ext)) if matches!(ext, "gif" | "mp4" | "webm" | "webp" | "png" | "apng") => s,
+        Some((s, "gif" | "mp4" | "webm" | "webp" | "png" | "apng")) => s,
         _ => lower.as_str(),
     };
 
@@ -294,7 +310,7 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
                 score += if pos < 3 { 5 } else { 4 };
             }
         }
-        if score > 0 && best.map_or(true, |(_, s)| score > s) {
+        if score > 0 && best.is_none_or(|(_, s)| score > s) {
             best = Some((rule.id, score));
         }
     }
@@ -349,6 +365,7 @@ impl PreparedQuery {
         Some(Self { raw, tokens, terms })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn score(
         &self,
         title: &str,
@@ -452,7 +469,7 @@ pub fn suggest_correction(query: &str, vocabulary: &[String]) -> Option<String> 
             continue;
         }
         if let Some(d) = edit_distance_bounded(&q, cand, max_ed) {
-            if d > 0 && best.as_ref().map_or(true, |(bd, _)| d < *bd) {
+            if d > 0 && best.as_ref().is_none_or(|(bd, _)| d < *bd) {
                 best = Some((d, cand.to_string()));
             }
         }
@@ -515,6 +532,7 @@ mod tests {
         assert_eq!(classify_and_tag("24k-magic-bruno-mars.webm", &[]).universe, "live_meme");
         assert_eq!(classify_and_tag("ashish-chanchalani.mp4", &[]).universe, "live_meme");
         assert_eq!(classify_and_tag("carry-minati-ajey-nagar.webm", &[]).universe, "live_meme");
+        assert_eq!(classify_and_tag("late-night-coding-coffee.gif", &[]).primary_vibe, "me_irl");
     }
 
     #[test]

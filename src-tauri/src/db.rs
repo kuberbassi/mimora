@@ -558,6 +558,7 @@ impl Database {
         Ok((id, true))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn list_gifs(
         &self,
         query: Option<&str>,
@@ -639,6 +640,7 @@ impl Database {
         Ok(scored.into_iter().map(|(_, it)| it).collect())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn search_gifs(
         &self,
         query: Option<&str>,
@@ -801,6 +803,16 @@ impl Database {
         conn.execute(
             "UPDATE gifs SET use_count = use_count + 1, last_used_at = ?1 WHERE id = ?2",
             params![Utc::now().to_rfc3339(), gif_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_recent_history(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE gifs SET last_used_at = NULL, use_count = 0 WHERE last_used_at IS NOT NULL OR use_count > 0",
+            [],
         )
         .map_err(|e| e.to_string())?;
         Ok(())

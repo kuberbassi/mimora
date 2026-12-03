@@ -23,9 +23,9 @@
 | **Quick Picker** | Floating squircle glass overlay summoned from anywhere via `Ctrl + Shift + G` |
 | **App-Aware Paste** | Pastes native `.gif` URLs in Discord, looping `.mp4` clips in WhatsApp / Telegram, and real `.gif` files elsewhere |
 | **Drag & Drop** | Drag any reaction straight out of the Quick Picker into desktop apps or browser tabs |
-| **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 8 reaction vibes |
+| **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 9 reaction vibes (`Me IRL`, `General`, and 7 reactions) |
 | **Typo-Tolerant Search** | Matches titles, tags, vibes, and fuzzy queries offline in milliseconds |
-| **One-Key Triage** | Sort uncategorized clips rapidly using `1-7` (vibe), `A`/`L` (category), `F` (favourite), and `Enter` (rename) |
+| **One-Key Triage** | Stage categories with `1-9` (`Me IRL` &amp; `General` included), `A`/`L` (type), `F` (fav), `N` (rename), and `Enter` to confirm |
 | **URL & Folder Import** | Paste Tenor, KLIPY, Google, or direct media URLs, or import folders with perceptual duplicate detection |
 | **Offline FFmpeg Sidecar** | Optional 1-click local `ffmpeg.exe` install for offline `.mp4` &harr; `.gif` conversion |
 | **KLIPY Discover** | Infinite-scroll GIF discovery with 1-click Star to Favourites (Powered by KLIPY) |

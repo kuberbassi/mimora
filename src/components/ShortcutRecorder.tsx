@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckCircle, Keyboard, XCircle } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 
@@ -42,6 +42,7 @@ function keyEventToTauri(e: KeyboardEvent): string | null {
 export function ShortcutRecorder({ value, onConfirm }: ShortcutRecorderProps) {
   const [recording, setRecording] = useState(false);
   const [draft, setDraft] = useState(value);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraft(value);
@@ -62,8 +63,18 @@ export function ShortcutRecorder({ value, onConfirm }: ShortcutRecorderProps) {
         setDraft(combo);
       }
     };
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setDraft(value);
+        setRecording(false);
+      }
+    };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    document.addEventListener("mousedown", onDocClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("mousedown", onDocClick);
+    };
   }, [recording, value]);
 
   const tokens = formatShortcutTokens(recording ? draft : value);
@@ -84,6 +95,7 @@ export function ShortcutRecorder({ value, onConfirm }: ShortcutRecorderProps) {
 
   return (
     <div
+      ref={rootRef}
       onClick={() => {
         if (!recording) {
           setDraft(value);

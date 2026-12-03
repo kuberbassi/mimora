@@ -9,6 +9,7 @@ export type VibeId =
   | "sad"
   | "love"
   | "reply"
+  | "me_irl"
   | "general";
 
 export type PasteMode = "smart" | "link" | "file" | "mp4";
@@ -26,6 +27,7 @@ export const VIBES: VibeMeta[] = [
   { id: "sad", label: "Sad" },
   { id: "love", label: "Love" },
   { id: "reply", label: "Reply" },
+  { id: "me_irl", label: "Me IRL" },
   { id: "general", label: "General" },
 ];
 
@@ -108,6 +110,13 @@ export interface FfmpegStatus {
   installed: boolean;
   path: string | null;
   source: string | null;
+}
+
+export interface FfmpegProgress {
+  stage: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
 }
 
 export interface ExternalGifResult {

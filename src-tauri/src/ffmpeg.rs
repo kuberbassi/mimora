@@ -1,8 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 use zip::ZipArchive;
 
 #[cfg(windows)]
@@ -10,7 +12,10 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-const FFMPEG_ZIP_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+const FFMPEG_URLS: &[&str] = &[
+    "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +23,15 @@ pub struct FfmpegStatus {
     pub installed: bool,
     pub path: Option<String>,
     pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FfmpegProgress {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
 }
 
 pub fn sidecar_path(app_data_dir: &Path) -> PathBuf {
@@ -63,7 +77,81 @@ pub fn status(app_data_dir: &Path) -> FfmpegStatus {
     }
 }
 
-pub async fn install_sidecar(client: &reqwest::Client, app_data_dir: &Path) -> Result<String, String> {
+async fn download_archive_with_progress(
+    app: &AppHandle,
+    url: &str,
+    dest_zip: &Path,
+) -> Result<(), String> {
+    let client = reqwest::Client::builder()
+        .user_agent("Mimora/0.1.0")
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(360))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let mut res = client
+        .get(url)
+        .header("Accept-Encoding", "identity")
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+
+    if !res.status().is_success() {
+        return Err(format!("HTTP {}", res.status()));
+    }
+
+    let total_bytes = res.content_length().unwrap_or(0);
+    let part_path = dest_zip.with_extension("zip.part");
+    let mut out = File::create(&part_path).map_err(|e| e.to_string())?;
+    let mut downloaded: u64 = 0;
+    let mut last_emit = Instant::now();
+
+    let _ = app.emit(
+        "ffmpeg-progress",
+        FfmpegProgress {
+            stage: "downloading".into(),
+            downloaded_bytes: 0,
+            total_bytes,
+            percent: 0,
+        },
+    );
+
+    while let Some(chunk) = res
+        .chunk()
+        .await
+        .map_err(|e| format!("Stream interrupted: {e}"))?
+    {
+        out.write_all(&chunk).map_err(|e| e.to_string())?;
+        downloaded += chunk.len() as u64;
+
+        if last_emit.elapsed() >= Duration::from_millis(120) {
+            last_emit = Instant::now();
+            let pct = if total_bytes > 0 {
+                ((downloaded as f64 / total_bytes as f64) * 90.0).min(90.0) as u8
+            } else {
+                0
+            };
+            let _ = app.emit(
+                "ffmpeg-progress",
+                FfmpegProgress {
+                    stage: "downloading".into(),
+                    downloaded_bytes: downloaded,
+                    total_bytes,
+                    percent: pct,
+                },
+            );
+        }
+    }
+    out.flush().map_err(|e| e.to_string())?;
+    drop(out);
+    if dest_zip.exists() {
+        let _ = fs::remove_file(dest_zip);
+    }
+    fs::rename(&part_path, dest_zip).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub async fn install_sidecar(app: &AppHandle, app_data_dir: &Path) -> Result<String, String> {
     let dest = sidecar_path(app_data_dir);
     if dest.is_file() {
         return Ok(dest.to_string_lossy().to_string());
@@ -72,16 +160,33 @@ pub async fn install_sidecar(client: &reqwest::Client, app_data_dir: &Path) -> R
     fs::create_dir_all(bin_dir).map_err(|e| e.to_string())?;
     let tmp_zip = bin_dir.join("ffmpeg-download.zip");
 
-    let res = client
-        .get(FFMPEG_ZIP_URL)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to download FFmpeg: {e}"))?;
-    if !res.status().is_success() {
-        return Err(format!("FFmpeg download returned HTTP {}", res.status()));
+    let mut last_err = String::from("No download mirror responded");
+    let mut ok = false;
+    for url in FFMPEG_URLS {
+        match download_archive_with_progress(app, url, &tmp_zip).await {
+            Ok(()) => {
+                ok = true;
+                break;
+            }
+            Err(e) => {
+                last_err = e;
+                let _ = fs::remove_file(tmp_zip.with_extension("zip.part"));
+            }
+        }
     }
-    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
-    fs::write(&tmp_zip, &bytes).map_err(|e| e.to_string())?;
+    if !ok {
+        return Err(format!("FFmpeg download failed ({last_err})"));
+    }
+
+    let _ = app.emit(
+        "ffmpeg-progress",
+        FfmpegProgress {
+            stage: "extracting".into(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percent: 94,
+        },
+    );
 
     let dest_clone = dest.clone();
     let zip_clone = tmp_zip.clone();
@@ -96,6 +201,9 @@ pub async fn install_sidecar(client: &reqwest::Client, app_data_dir: &Path) -> R
                 let tmp_exe = dest_clone.with_extension("exe.part");
                 let mut out = File::create(&tmp_exe).map_err(|e| e.to_string())?;
                 io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+                if dest_clone.exists() {
+                    let _ = fs::remove_file(&dest_clone);
+                }
                 fs::rename(&tmp_exe, &dest_clone).map_err(|e| e.to_string())?;
                 found = true;
                 break;
@@ -109,6 +217,16 @@ pub async fn install_sidecar(client: &reqwest::Client, app_data_dir: &Path) -> R
     })
     .await
     .map_err(|e| e.to_string())??;
+
+    let _ = app.emit(
+        "ffmpeg-progress",
+        FfmpegProgress {
+            stage: "done".into(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            percent: 100,
+        },
+    );
 
     Ok(dest.to_string_lossy().to_string())
 }
@@ -159,15 +277,13 @@ pub fn convert_to_mp4(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), Stri
             "-y",
             "-i",
             &s,
-            "-an",
-            "-c:v",
-            "libx264",
+            "-movflags",
+            "faststart",
             "-pix_fmt",
             "yuv420p",
-            "-movflags",
-            "+faststart",
             "-vf",
             "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-an",
             &d,
         ],
     )
@@ -181,6 +297,15 @@ pub fn make_video_poster(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), S
     let d = dest.to_string_lossy();
     run_ffmpeg(
         ffmpeg,
-        &["-y", "-i", &s, "-frames:v", "1", "-vf", "scale='min(480,iw)':-1", &d],
+        &[
+            "-y",
+            "-i",
+            &s,
+            "-vframes",
+            "1",
+            "-vf",
+            "scale='min(480,iw)':-1",
+            &d,
+        ],
     )
 }

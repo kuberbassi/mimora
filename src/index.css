@@ -8,9 +8,9 @@
     /* Centralized Mimora Liquid Glass Theme Tokens */
     --mm-shell-bg: linear-gradient(
       145deg,
-      rgba(22, 15, 44, 0.8) 0%,
-      rgba(12, 9, 25, 0.88) 55%,
-      rgba(8, 6, 18, 0.94) 100%
+      rgba(22, 15, 44, 0.86) 0%,
+      rgba(12, 9, 25, 0.92) 55%,
+      rgba(8, 6, 18, 0.96) 100%
     );
     --mm-surface-bg: linear-gradient(
       165deg,
@@ -23,13 +23,24 @@
       rgba(255, 255, 255, 0.085) 0%,
       rgba(255, 255, 255, 0.035) 100%
     );
+    --mm-pill-hover-bg: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.07) 100%
+    );
     --mm-pill-active-bg: linear-gradient(
       135deg,
       rgba(216, 180, 254, 0.36) 0%,
       rgba(139, 92, 246, 0.36) 55%,
       rgba(109, 40, 217, 0.42) 100%
     );
-    --mm-popover-bg: rgba(18, 13, 36, 0.92);
+    --mm-pill-active-hover-bg: linear-gradient(
+      135deg,
+      rgba(226, 196, 255, 0.48) 0%,
+      rgba(149, 102, 252, 0.46) 55%,
+      rgba(119, 50, 227, 0.52) 100%
+    );
+    --mm-popover-bg: rgba(18, 13, 36, 0.94);
     --mm-border-subtle: rgba(255, 255, 255, 0.09);
     --mm-border-specular: rgba(255, 255, 255, 0.22);
     --mm-accent-border: rgba(233, 213, 255, 0.36);
@@ -43,6 +54,21 @@
     padding: 0;
     overflow: hidden;
     background: transparent;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease,
+      box-shadow 160ms ease,
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:disabled {
+    cursor: not-allowed;
   }
 }
 
@@ -89,6 +115,20 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
+button.liquid-pill:hover:not(:disabled),
+.liquid-pill-hover:hover:not(:disabled) {
+  background: var(--mm-pill-hover-bg);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.34),
+    inset 0 0 0 1px rgba(216, 180, 254, 0.28),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+  transform: translateY(-1px);
+}
+
+button.liquid-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .liquid-pill-active {
   background: var(--mm-pill-active-bg);
   box-shadow:
@@ -97,10 +137,21 @@
     inset 0 0 0 1px var(--mm-accent-border);
 }
 
+button.liquid-pill-active:hover:not(:disabled) {
+  background: var(--mm-pill-active-hover-bg);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px rgba(233, 213, 255, 0.55),
+    0 6px 22px rgba(139, 92, 246, 0.32);
+  transform: translateY(-1px);
+}
+
+button.liquid-pill-active:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
 .liquid-card {
   contain: layout paint style;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 180px;
   background: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.075) 0%,
@@ -110,12 +161,13 @@
     inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
     inset 0 0 0 1px rgba(255, 255, 255, 0.07);
   transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 180ms ease;
+    transform 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 170ms ease;
 }
 
 .liquid-card:hover {
+  will-change: transform;
   transform: translate3d(0, -2px, 0) scale(1.015);
   background: rgba(255, 255, 255, 0.11);
   box-shadow:

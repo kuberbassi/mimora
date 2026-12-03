@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { Check, Copy, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { mediaUrl } from "../api";
+import { mediaUrl, prepareDragFile } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
 import { VibeIcon } from "./VibeIcon";
@@ -33,6 +33,7 @@ export const MediaTile = memo(function MediaTile({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [copied, setCopied] = useState(false);
+  const [hovered, setHovered] = useState(false);
 
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
@@ -62,12 +63,14 @@ export const MediaTile = memo(function MediaTile({
   }, []);
 
   const handleMouseEnter = () => {
+    setHovered(true);
     if (videoRef.current) {
       videoRef.current.play().catch(() => {});
     }
   };
 
   const handleMouseLeave = () => {
+    setHovered(false);
     dragOriginRef.current = null;
     if (videoRef.current && !selected) {
       videoRef.current.pause();
@@ -96,6 +99,8 @@ export const MediaTile = memo(function MediaTile({
       const dragIcon = item.posterPath ?? (!isVideo ? item.localPath : "");
       if (dragIcon) {
         startDrag({ item: [dragFile], icon: dragIcon, mode: "copy" }).catch(() => {});
+      } else {
+        prepareDragFile(item.id).catch(() => {});
       }
     }
   };
@@ -114,8 +119,8 @@ export const MediaTile = memo(function MediaTile({
     setTimeout(() => setCopied(false), 850);
   };
 
-  // Identical to DiscoverView: render a single crisp animated <img> (medium GIF) when animate is enabled!
-  const imgSrc = alwaysAnimate
+  const shouldAnimate = alwaysAnimate || hovered || selected;
+  const imgSrc = shouldAnimate
     ? gifSrc ?? (!isVideo ? rawSrc : posterSrc)
     : posterSrc ?? (!isVideo ? rawSrc : null);
 
@@ -142,7 +147,7 @@ export const MediaTile = memo(function MediaTile({
         <img
           src={imgSrc}
           alt={item.title}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           className="h-full w-full object-cover"
         />

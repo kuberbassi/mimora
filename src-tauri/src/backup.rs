@@ -305,11 +305,13 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
             if !Path::new(&g.local_path).is_file() {
                 if let Some(rel) = &g.archived_rel_path {
                     if let Ok(mut entry) = archive.by_name(rel) {
-                        let out_name = Path::new(rel)
+                        let clean_name = Path::new(rel)
                             .file_name()
                             .and_then(|n| n.to_str())
-                            .unwrap_or(&g.filename);
-                        let dest = restored_dir.join(out_name);
+                            .unwrap_or(&g.filename)
+                            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_");
+                        let id_prefix = &g.id[..8.min(g.id.len())];
+                        let dest = restored_dir.join(format!("{}_{}", id_prefix, clean_name));
                         if let Ok(mut out_f) = File::create(&dest) {
                             let _ = std::io::copy(&mut entry, &mut out_f);
                             g.local_path = dest.to_string_lossy().to_string();

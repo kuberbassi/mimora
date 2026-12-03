@@ -35,6 +35,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import {
   addToCollection,
+  clearRecentHistory,
   copyAndUseGif,
   createCollection,
   deleteCollection,
@@ -67,11 +68,13 @@ import { MediaTile } from "./components/MediaTile";
 import { formatShortcutTokens, ShortcutRecorder } from "./components/ShortcutRecorder";
 import { TriageView } from "./components/TriageView";
 import { VibeIcon } from "./components/VibeIcon";
+import { VirtualMediaGrid } from "./components/VirtualMediaGrid";
 import type {
   AppSettings,
   BackupInfo,
   CategoryCounts,
   Collection,
+  FfmpegProgress,
   FfmpegStatus,
   GifItem,
   PasteMode,
@@ -89,8 +92,6 @@ type NavSection =
   | "collections"
   | "discover"
   | "settings";
-
-const PAGE_SIZE = 60;
 
 const PASTE_MODE_OPTIONS = [
   {
@@ -123,7 +124,7 @@ export function App() {
   const [query, setQuery] = useState("");
   const [gifs, setGifs] = useState<GifItem[]>([]);
   const [searchSuggestion, setSearchSuggestion] = useState<string | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [counts, setCounts] = useState<CategoryCounts>({
     total: 0,
     animeCartoon: 0,
@@ -146,6 +147,15 @@ export function App() {
     source: null,
   });
   const [installingFfmpeg, setInstallingFfmpeg] = useState(false);
+  const [ffmpegProgress, setFfmpegProgress] = useState<FfmpegProgress | null>(null);
+  const [confirmedGeneralIds, setConfirmedGeneralIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem("mimora.triagedGeneralIds");
+      return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      return new Set();
+    }
+  });
   const [urlModalOpen, setUrlModalOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [urlFavorite, setUrlFavorite] = useState(true);
@@ -165,25 +175,35 @@ export function App() {
   const [renameValue, setRenameValue] = useState("");
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const newColInputRef = useRef<HTMLInputElement | null>(null);
+  const refreshSeqRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
   const appWin = getCurrentWindow();
 
   const hasCategoryFilters = section === "all" || section === "local";
 
   const showToast = (msg: string) => {
     setStatusBanner(msg);
-    setTimeout(() => setStatusBanner(null), 3000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setStatusBanner(null);
+      toastTimerRef.current = null;
+    }, 3000);
   };
 
   const refreshBackupInfo = () => {
     getBackupInfo().then(setBackupInfo).catch(() => {});
   };
 
-  const refreshLibrary = async (resetPage = true) => {
+  const refreshLibrary = async (resetScroll = true) => {
+    const seq = ++refreshSeqRef.current;
     try {
       const cols = await listCollections();
+      if (seq !== refreshSeqRef.current) return;
       setCollections(cols);
 
       if (section === "collections" && !selectedCollectionId) {
@@ -220,19 +240,43 @@ export function App() {
         }),
         getCategoryCounts(universeFilter, sourceFilter),
       ]);
+      if (seq !== refreshSeqRef.current) return;
       setGifs(res.items);
       setSearchSuggestion(res.suggestion);
       setCounts(catCounts);
-      if (resetPage) setVisibleLimit(PAGE_SIZE);
+      if (resetScroll && scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
     } catch (e) {
       console.error(e);
     }
   };
 
   useEffect(() => {
-    getSettings().then(setSettings).catch(console.error);
+    getSettings()
+      .then((s) => {
+        setSettings(s);
+        setSettingsLoaded(true);
+      })
+      .catch(() => setSettingsLoaded(true));
     getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
     refreshBackupInfo();
+
+    const unlistenSettings = listen<AppSettings>("settings-changed", (ev) => {
+      if (ev.payload) {
+        setSettings(ev.payload);
+        setSettingsLoaded(true);
+      }
+    });
+    const unlistenProgress = listen<FfmpegProgress>("ffmpeg-progress", (ev) => {
+      if (ev.payload) {
+        setFfmpegProgress(ev.payload);
+      }
+    });
+    return () => {
+      unlistenSettings.then((fn) => fn());
+      unlistenProgress.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -263,21 +307,6 @@ export function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  useEffect(() => {
-    const sentinel = loadMoreRef.current;
-    if (!sentinel) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleLimit((prev) => Math.min(gifs.length, prev + PAGE_SIZE));
-        }
-      },
-      { rootMargin: "320px" }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [gifs.length]);
 
   const handleImportFolder = async () => {
     const selected = await open({ directory: true, multiple: false });
@@ -364,14 +393,16 @@ export function App() {
     refreshLibrary(true);
   };
 
-  const handleSaveSettings = async (override?: AppSettings) => {
+  const handleSaveSettings = async (override?: AppSettings, silent = false) => {
+    const prev = settings;
     const next = override ?? settings;
+    setSettings(next);
     try {
       await saveSettings(next);
-      setSettings(next);
       refreshBackupInfo();
-      showToast("Settings saved");
+      if (!silent) showToast("Settings saved");
     } catch (err) {
+      setSettings(prev);
       showToast(String(err));
     }
   };
@@ -437,6 +468,12 @@ export function App() {
       const fresh = await getSettings();
       setSettings(fresh);
       setSelectedCollectionId(null);
+      setConfirmedGeneralIds(new Set());
+      try {
+        localStorage.removeItem("mimora.triagedGeneralIds");
+      } catch {
+        // Ignore storage errors
+      }
       setConfirmResetOpen(false);
       refreshBackupInfo();
       await refreshLibrary(true);
@@ -448,7 +485,7 @@ export function App() {
 
   const handleInstallFfmpeg = async () => {
     setInstallingFfmpeg(true);
-    showToast("Downloading FFmpeg sidecar...");
+    setFfmpegProgress({ stage: "downloading", downloadedBytes: 0, totalBytes: 0, percent: 0 });
     try {
       const st = await installFfmpeg();
       setFfmpegStatus(st);
@@ -457,7 +494,14 @@ export function App() {
       showToast(`FFmpeg install failed: ${String(e)}`);
     } finally {
       setInstallingFfmpeg(false);
+      setFfmpegProgress(null);
     }
+  };
+
+  const handleClearRecentHistory = async () => {
+    await clearRecentHistory();
+    showToast("Cleared recent history");
+    refreshLibrary(true);
   };
 
   const handleImportUrl = async (rawUrl?: string) => {
@@ -484,6 +528,26 @@ export function App() {
 
   const generalCount = countForVibe("general");
 
+  const handleConfirmGeneral = (gifId: string) => {
+    setConfirmedGeneralIds((prev) => {
+      const next = new Set(prev);
+      next.add(gifId);
+      try {
+        localStorage.setItem("mimora.triagedGeneralIds", JSON.stringify([...next]));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
+  };
+
+  const triageItems = gifs.filter((g) => !confirmedGeneralIds.has(g.id));
+
+  const triageBadgeCount =
+    section === "triage"
+      ? triageItems.length
+      : Math.max(0, generalCount - confirmedGeneralIds.size);
+
   const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "all", label: "Library", icon: <SquaresFour size={16} weight="duotone" /> },
     { id: "local", label: "Local", icon: <HardDrives size={16} weight="duotone" /> },
@@ -491,7 +555,7 @@ export function App() {
       id: "triage",
       label: "Triage",
       icon: <Queue size={16} weight="duotone" />,
-      badge: generalCount > 0 ? generalCount : undefined,
+      badge: triageBadgeCount > 0 ? triageBadgeCount : undefined,
     },
     { id: "favorites", label: "Favourites", icon: <Heart size={16} weight="duotone" /> },
     { id: "recent", label: "Recently Used", icon: <Clock size={16} weight="duotone" /> },
@@ -520,8 +584,6 @@ export function App() {
       icon: <VideoCamera size={14} weight="duotone" />,
     },
   ];
-
-  const visibleGifs = gifs.slice(0, visibleLimit);
 
   return (
     <div className="h-screen w-screen select-none overflow-hidden bg-transparent">
@@ -633,7 +695,7 @@ export function App() {
                     type="button"
                     onClick={() => setSection(item.id)}
                     className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
-                      active ? "text-white" : "text-white/60 hover:text-white"
+                      active ? "text-white" : "text-white/60 hover:bg-white/[0.06] hover:text-white"
                     }`}
                   >
                     {active && (
@@ -693,7 +755,7 @@ export function App() {
                           type="button"
                           onClick={() => setSelectedUniverse(u.id)}
                           className={`relative flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                            active ? "text-white" : "text-white/60 hover:text-white"
+                            active ? "text-white" : "text-white/60 hover:bg-white/[0.07] hover:text-white"
                           }`}
                         >
                           {active && (
@@ -714,7 +776,7 @@ export function App() {
                   </div>
 
                   <span className="text-[11px] font-medium text-white/45">
-                    Showing {visibleGifs.length} of {gifs.length}
+                    {gifs.length} reactions
                   </span>
                 </div>
 
@@ -725,7 +787,7 @@ export function App() {
                     className={`relative shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                       selectedVibe === "all"
                         ? "text-white"
-                        : "text-white/60 hover:text-white"
+                        : "text-white/60 hover:bg-white/[0.07] hover:text-white"
                     }`}
                   >
                     {selectedVibe === "all" && (
@@ -746,7 +808,7 @@ export function App() {
                         type="button"
                         onClick={() => setSelectedVibe(v.id)}
                         className={`relative shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                          active ? "text-white" : "text-white/60 hover:text-white"
+                          active ? "text-white" : "text-white/60 hover:bg-white/[0.07] hover:text-white"
                         }`}
                       >
                         {active && (
@@ -877,10 +939,29 @@ export function App() {
               </div>
             )}
 
+            {section === "recent" && (
+              <div className="mb-3 flex items-center justify-between shrink-0 px-1">
+                <span className="text-xs font-medium text-white/55">
+                  {gifs.length} recently used
+                </span>
+                {gifs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearRecentHistory}
+                    className="flex items-center gap-1.5 rounded-full liquid-pill px-3 py-1 text-xs font-medium text-rose-200 hover:text-white"
+                  >
+                    <Trash size={13} weight="bold" />
+                    Clear History
+                  </button>
+                )}
+              </div>
+            )}
+
             {section === "triage" ? (
               <TriageView
-                items={gifs}
+                items={triageItems}
                 onUpdated={() => refreshLibrary(false)}
+                onConfirmGeneral={handleConfirmGeneral}
                 onToast={showToast}
               />
             ) : section === "discover" ? (
@@ -890,6 +971,7 @@ export function App() {
                   refreshLibrary(false);
                   refreshBackupInfo();
                 }}
+                onToast={showToast}
                 onOpenSettings={() => setSection("settings")}
               />
             ) : section === "settings" ? (
@@ -922,7 +1004,9 @@ export function App() {
                         <LiquidSelect
                           value={settings.pasteMode}
                           options={PASTE_MODE_OPTIONS}
-                          onChange={(val) => setSettings({ ...settings, pasteMode: val })}
+                          onChange={(val) =>
+                            handleSaveSettings({ ...settings, pasteMode: val }, true)
+                          }
                         />
                       </div>
                     </div>
@@ -930,14 +1014,18 @@ export function App() {
                     <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
                       <LiquidToggle
                         checked={settings.autoPaste}
-                        onChange={(val) => setSettings({ ...settings, autoPaste: val })}
+                        onChange={(val) =>
+                          handleSaveSettings({ ...settings, autoPaste: val }, true)
+                        }
                         label="Auto-paste on select"
                         description="Restores previous window and pastes immediately"
                       />
 
                       <LiquidToggle
                         checked={settings.closeToTray}
-                        onChange={(val) => setSettings({ ...settings, closeToTray: val })}
+                        onChange={(val) =>
+                          handleSaveSettings({ ...settings, closeToTray: val }, true)
+                        }
                         label="Close to system tray"
                         description="Keeps Quick Picker active in background"
                       />
@@ -945,7 +1033,7 @@ export function App() {
                       <LiquidToggle
                         checked={settings.alwaysAnimateGrid}
                         onChange={(val) =>
-                          setSettings({ ...settings, alwaysAnimateGrid: val })
+                          handleSaveSettings({ ...settings, alwaysAnimateGrid: val }, true)
                         }
                         label="Animate grid previews"
                         description="Plays crisp GIFs smoothly like Discover (turn off for static posters)"
@@ -1092,20 +1180,44 @@ export function App() {
                     </div>
 
                     <p className="text-xs leading-relaxed text-white/55">
-                      Converts local-only MP4/WebM clips to GIF (and back to MP4 for WhatsApp) completely offline without needing Tenor URLs.
+                      Converts local-only MP4/WebM clips to GIF (and back to MP4 for WhatsApp) offline. Stored inside Mimora&apos;s app data folder and removed automatically on Factory Reset.
                     </p>
 
                     {!ffmpegStatus.installed && (
-                      <motion.button
-                        type="button"
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.97 }}
-                        disabled={installingFfmpeg}
-                        onClick={handleInstallFfmpeg}
-                        className="rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        {installingFfmpeg ? "Installing FFmpeg..." : "1-Click Install FFmpeg"}
-                      </motion.button>
+                      <div className="space-y-2.5">
+                        <motion.button
+                          type="button"
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.97 }}
+                          disabled={installingFfmpeg}
+                          onClick={handleInstallFfmpeg}
+                          className="rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          {installingFfmpeg
+                            ? ffmpegProgress?.stage === "extracting"
+                              ? "Extracting ffmpeg.exe..."
+                              : `Downloading FFmpeg (${ffmpegProgress?.percent ?? 0}%)`
+                            : "1-Click Install FFmpeg"}
+                        </motion.button>
+
+                        {installingFfmpeg && ffmpegProgress && (
+                          <div className="space-y-1.5">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                              <div
+                                className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all duration-150"
+                                style={{ width: `${Math.max(4, ffmpegProgress.percent)}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] text-white/50">
+                              {ffmpegProgress.stage === "extracting"
+                                ? "Extracting binary into app folder..."
+                                : ffmpegProgress.totalBytes > 0
+                                  ? `${(ffmpegProgress.downloadedBytes / 1048576).toFixed(1)} MB / ${(ffmpegProgress.totalBytes / 1048576).toFixed(1)} MB (${ffmpegProgress.percent}%)`
+                                  : `${(ffmpegProgress.downloadedBytes / 1048576).toFixed(1)} MB downloaded...`}
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1133,56 +1245,46 @@ export function App() {
                       : "Try another search term or switch categories above"}
                 </p>
               </div>
+            ) : !settingsLoaded ? (
+              <div className="flex-1" />
             ) : (
-              <div className="flex-1 overflow-y-auto px-1 pt-1 pr-2">
-                <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 content-start pb-6">
-                  {visibleGifs.map((item) => (
-                    <MediaTile
-                      key={item.id}
-                      item={item}
-                      alwaysAnimate={settings.alwaysAnimateGrid}
-                      onUse={async (it) => {
-                        const mode = await copyAndUseGif(it.id, false);
-                        showToast(
-                          mode === "link"
-                            ? `Copied native GIF link for "${it.title}"`
-                            : mode === "mp4"
-                              ? `Copied MP4 loop for "${it.title}"`
-                              : `Copied GIF file for "${it.title}"`
-                        );
-                      }}
-                      onCopyLink={async (it) => {
-                        await copyAndUseGif(it.id, false, "link");
-                        showToast(`Copied native GIF link for "${it.title}"`);
-                      }}
-                      onToggleFavorite={handleToggleFavorite}
-                      onEdit={openEditor}
-                      onRemoveFromCollection={
-                        section === "collections" && selectedCollectionId
-                          ? async (it) => {
-                              await removeFromCollection(selectedCollectionId, it.id);
-                              showToast(`Removed "${it.title}" from pack`);
-                              refreshLibrary(false);
-                            }
-                          : undefined
-                      }
-                    />
-                  ))}
-                </div>
-                {visibleLimit < gifs.length && (
-                  <div ref={loadMoreRef} className="flex justify-center py-4">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setVisibleLimit((prev) => Math.min(gifs.length, prev + PAGE_SIZE))
-                      }
-                      className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/75 hover:text-white"
-                    >
-                      Load more ({gifs.length - visibleLimit} remaining)
-                    </button>
-                  </div>
+              <VirtualMediaGrid
+                items={gifs}
+                variant="main"
+                scrollContainerRef={scrollContainerRef}
+                getKey={(item) => item.id}
+                renderItem={(item) => (
+                  <MediaTile
+                    item={item}
+                    alwaysAnimate={settings.alwaysAnimateGrid}
+                    onUse={async (it) => {
+                      const mode = await copyAndUseGif(it.id, false);
+                      showToast(
+                        mode === "link"
+                          ? `Copied native GIF link for "${it.title}"`
+                          : mode === "mp4"
+                            ? `Copied MP4 loop for "${it.title}"`
+                            : `Copied GIF file for "${it.title}"`
+                      );
+                    }}
+                    onCopyLink={async (it) => {
+                      await copyAndUseGif(it.id, false, "link");
+                      showToast(`Copied native GIF link for "${it.title}"`);
+                    }}
+                    onToggleFavorite={handleToggleFavorite}
+                    onEdit={openEditor}
+                    onRemoveFromCollection={
+                      section === "collections" && selectedCollectionId
+                        ? async (it) => {
+                            await removeFromCollection(selectedCollectionId, it.id);
+                            showToast(`Removed "${it.title}" from pack`);
+                            refreshLibrary(false);
+                          }
+                        : undefined
+                    }
+                  />
                 )}
-              </div>
+              />
             )}
           </main>
         </div>

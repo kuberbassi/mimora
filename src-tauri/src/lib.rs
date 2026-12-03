@@ -32,6 +32,7 @@ pub struct AppState {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn search_gifs(
     state: State<'_, AppState>,
     query: Option<String>,
@@ -157,10 +158,16 @@ async fn copy_and_use_gif(
     } else if mode == "mp4" || (mode == "smart" && is_picker && target.is_whatsapp_or_telegram()) {
         // WhatsApp and Telegram require MP4 for looping GIFs (pasting .gif uploads as a static image)
         let mp4_file = ensure_mp4_file(&state.db, &state.http, &state.app_data_dir, &item).await?;
+        if !Path::new(&mp4_file).is_file() {
+            return Err("Clip file is missing on disk. Restore a backup or re-import.".into());
+        }
         clipboard_win::copy_file(&mp4_file)?;
         "mp4".to_string()
     } else {
         let gif_file = ensure_gif_file(&state.db, &state.http, &state.app_data_dir, &item).await?;
+        if !Path::new(&gif_file).is_file() {
+            return Err("GIF file is missing on disk. Restore a backup or re-import.".into());
+        }
         clipboard_win::copy_file(&gif_file)?;
         "file".to_string()
     };
@@ -274,8 +281,8 @@ fn get_ffmpeg_status(state: State<'_, AppState>) -> FfmpegStatus {
 }
 
 #[tauri::command]
-async fn install_ffmpeg(state: State<'_, AppState>) -> Result<FfmpegStatus, String> {
-    ffmpeg::install_sidecar(&state.http, &state.app_data_dir).await?;
+async fn install_ffmpeg(app: AppHandle, state: State<'_, AppState>) -> Result<FfmpegStatus, String> {
+    ffmpeg::install_sidecar(&app, &state.app_data_dir).await?;
     state.media_notify.notify_one();
     Ok(ffmpeg::status(&state.app_data_dir))
 }
@@ -386,15 +393,27 @@ fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<(), String> {
+    let prev = state.db.get_settings().unwrap_or_default();
+    if let Err(err) = register_shortcut(&app, &settings.shortcut, state.last_target.clone()) {
+        let _ = register_shortcut(&app, &prev.shortcut, state.last_target.clone());
+        return Err(err);
+    }
     state.db.save_settings(&settings)?;
-    register_shortcut(&app, &settings.shortcut, state.last_target.clone())?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    let _ = app.emit("settings-changed", settings);
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_recent_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.db.clear_recent_history()?;
     let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
     Ok(())
 }
 
 #[tauri::command]
-async fn test_klipy_key(api_key: String) -> Result<bool, String> {
-    let res = providers::search_klipy(&api_key, "", 1, 1).await?;
+async fn test_klipy_key(state: State<'_, AppState>, api_key: String) -> Result<bool, String> {
+    let res = providers::search_klipy(&state.http, &api_key, "", 1, 1).await?;
     Ok(!res.results.is_empty())
 }
 
@@ -426,6 +445,7 @@ fn restore_backup(
     let summary = backup::restore_backup(&state.db, Path::new(&src_path))?;
     if let Ok(settings) = state.db.get_settings() {
         let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+        let _ = app.emit("settings-changed", settings);
     }
     state.media_notify.notify_one();
     let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
@@ -435,8 +455,13 @@ fn restore_backup(
 #[tauri::command]
 fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     backup::factory_reset(&state.db)?;
+    let bin_dir = state.app_data_dir.join("bin");
+    if bin_dir.exists() {
+        let _ = std::fs::remove_dir_all(&bin_dir);
+    }
     let defaults = AppSettings::default();
     let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
+    let _ = app.emit("settings-changed", defaults);
     Ok(())
 }
 
@@ -447,7 +472,7 @@ async fn search_klipy_gifs(
     page: Option<usize>,
 ) -> Result<ExternalSearchResponse, String> {
     let settings = state.db.get_settings()?;
-    providers::search_klipy(&settings.klipy_api_key, &query, page.unwrap_or(1), 36).await
+    providers::search_klipy(&state.http, &settings.klipy_api_key, &query, page.unwrap_or(1), 36).await
 }
 
 #[tauri::command]
@@ -456,7 +481,7 @@ async fn star_klipy_gif(
     item: ExternalGifResult,
 ) -> Result<String, String> {
     let temp_dir = state.db.media_dir.join("_tmp");
-    let downloaded = providers::download_to_temp(&item.download_url, &item.title, &temp_dir).await?;
+    let downloaded = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
     let res = state.db.import_single_file(
         &downloaded,
         true,
@@ -473,60 +498,78 @@ async fn star_klipy_gif(
     Ok(gif_id)
 }
 
-/// Used from Quick Picker Discover tab: pastes a KLIPY GIF directly into Discord/WhatsApp/etc.
+/// KLIPY-compliant direct use: copies the API-provided GIF URL (no local DB hoarding/re-hosting).
+/// Only drops a transient temp file when WhatsApp/Telegram or File mode requires binary file upload.
 #[tauri::command]
 async fn use_klipy_gif(
     app: AppHandle,
     state: State<'_, AppState>,
     item: ExternalGifResult,
+    from_picker: Option<bool>,
 ) -> Result<String, String> {
     let settings = state.db.get_settings().unwrap_or_default();
-    let target = state
-        .last_target
-        .lock()
-        .map(|t| t.clone())
-        .unwrap_or_default();
-
-    let temp_dir = state.db.media_dir.join("_tmp");
-    let downloaded = providers::download_to_temp(&item.download_url, &item.title, &temp_dir).await?;
-    let res = state.db.import_single_file(
-        &downloaded,
-        true,
-        Some("klipy"),
-        Some(&item.download_url),
-        Some(&item.download_url),
-        &item.tags,
-    );
-    let _ = std::fs::remove_file(&downloaded);
-    let (gif_id, _) = res?;
-    state.media_notify.notify_one();
-
-    let gif_item = state.db.get_gif(&gif_id)?;
-    let mode = settings.paste_mode.as_str();
-    let outcome = if mode == "link" || (mode == "smart" && target.is_discord()) {
-        clipboard_win::copy_text(&item.download_url)?;
-        "link".to_string()
-    } else if mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram()) {
-        let mp4 = ensure_mp4_file(&state.db, &state.http, &state.app_data_dir, &gif_item).await?;
-        clipboard_win::copy_file(&mp4)?;
-        "mp4".to_string()
+    let from_p = from_picker.unwrap_or(true);
+    let target = if from_p {
+        state
+            .last_target
+            .lock()
+            .map(|t| t.clone())
+            .unwrap_or_default()
     } else {
-        clipboard_win::copy_file(&gif_item.local_path)?;
-        "file".to_string()
+        ForegroundTarget::default()
     };
 
-    let _ = state.db.record_usage(&gif_id);
-    if let Some(picker) = app.get_webview_window("picker") {
-        let _ = picker.hide();
-    }
-    if settings.auto_paste {
-        let hwnd = target.hwnd;
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(75));
-            clipboard_win::focus(hwnd);
-            std::thread::sleep(std::time::Duration::from_millis(65));
-            clipboard_win::send_ctrl_v();
-        });
+    let mode = settings.paste_mode.as_str();
+    let needs_file = (from_p && mode == "smart" && target.is_whatsapp_or_telegram())
+        || mode == "mp4"
+        || mode == "file";
+
+    let outcome = if !needs_file {
+        clipboard_win::copy_text(&item.download_url)?;
+        "link".to_string()
+    } else {
+        let temp_dir = state.db.media_dir.join("_tmp");
+        let transient = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
+        let use_mp4 = mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram());
+        if use_mp4 {
+            if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(&state.app_data_dir) {
+                let mp4_tmp = temp_dir.join(format!("klipy-{}.mp4", uuid::Uuid::new_v4()));
+                let src_c = transient.clone();
+                let dst_c = mp4_tmp.clone();
+                let conv = tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ff, &src_c, &dst_c))
+                    .await
+                    .map(|r| r.is_ok())
+                    .unwrap_or(false);
+                if conv && mp4_tmp.is_file() {
+                    clipboard_win::copy_file(&mp4_tmp.to_string_lossy())?;
+                    "mp4".to_string()
+                } else {
+                    clipboard_win::copy_file(&transient.to_string_lossy())?;
+                    "file".to_string()
+                }
+            } else {
+                clipboard_win::copy_file(&transient.to_string_lossy())?;
+                "file".to_string()
+            }
+        } else {
+            clipboard_win::copy_file(&transient.to_string_lossy())?;
+            "file".to_string()
+        }
+    };
+
+    if from_p {
+        if let Some(picker) = app.get_webview_window("picker") {
+            let _ = picker.hide();
+        }
+        if settings.auto_paste {
+            let hwnd = target.hwnd;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(75));
+                clipboard_win::focus(hwnd);
+                std::thread::sleep(std::time::Duration::from_millis(65));
+                clipboard_win::send_ctrl_v();
+            });
+        }
     }
     Ok(outcome)
 }
@@ -832,6 +875,7 @@ pub fn run() {
             delete_collection,
             get_settings,
             save_settings,
+            clear_recent_history,
             test_klipy_key,
             match_owned_urls,
             get_backup_info,
