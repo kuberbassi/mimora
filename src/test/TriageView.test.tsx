@@ -9,6 +9,7 @@ vi.mock("../api", () => ({
   mediaUrl: (p: string) => `asset://${p}`,
   updateGifMetadata: (...args: unknown[]) => mockUpdate(...args),
   toggleFavorite: (...args: unknown[]) => mockToggleFav(...args),
+  setFavorite: (...args: unknown[]) => mockToggleFav(...args),
 }));
 
 import { TriageView } from "../components/TriageView";

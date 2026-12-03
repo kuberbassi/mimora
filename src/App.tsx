@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -45,9 +45,9 @@ import {
   restoreBackup,
   saveSettings,
   searchGifs,
+  setFavorite,
   showPicker,
   testKlipyKey,
-  toggleFavorite,
   updateGifMetadata,
 } from "./api";
 import mimoraLogo from "./assets/mimora-squircle.png";
@@ -97,6 +97,7 @@ export function App() {
   const [searchSuggestion, setSearchSuggestion] = useState<string | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [isVisible, setIsVisible] = useState(() => !document.hidden);
+  const [isMinimized, setIsMinimized] = useState(false);
   const [counts, setCounts] = useState<CategoryCounts>({
     total: 0,
     animeCartoon: 0,
@@ -139,6 +140,12 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const refreshSeqRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+  const sectionRef = useRef(section);
+  sectionRef.current = section;
+  const selectedCollectionIdRef = useRef(selectedCollectionId);
+  selectedCollectionIdRef.current = selectedCollectionId;
+  const gifsRef = useRef(gifs);
+  gifsRef.current = gifs;
   const appWin = getCurrentWindow();
 
   const hasCategoryFilters = section === "all" || section === "local";
@@ -256,7 +263,13 @@ export function App() {
   useEffect(() => {
     const onVis = () => setIsVisible(!document.hidden);
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    const unlistenMin = listen<boolean>("main-minimized", (ev) => {
+      setIsMinimized(Boolean(ev.payload));
+    });
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      unlistenMin.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -285,14 +298,78 @@ export function App() {
     }
   };
 
-  const handleToggleFavorite = async (item: GifItem) => {
+  const refreshCounts = useCallback(() => {
+    const activeSec = sectionRef.current;
+    const sourceFilter = activeSec === "local" ? "local" : undefined;
+    const useCats = activeSec === "all" || activeSec === "local";
+    const universeFilter = useCats && selectedUniverse !== "all" ? selectedUniverse : undefined;
+    getCategoryCounts(universeFilter, sourceFilter).then(setCounts).catch(() => {});
+  }, [selectedUniverse]);
+
+  const handleToggleFavorite = useCallback(async (item: GifItem) => {
+    const nextFav = !item.isFavorite;
+    setGifs((prev) =>
+      sectionRef.current === "favorites" && !nextFav
+        ? prev.filter((g) => g.id !== item.id)
+        : prev.map((g) => (g.id === item.id ? { ...g, isFavorite: nextFav } : g))
+    );
     try {
-      await toggleFavorite(item.id);
-      refreshLibrary(false);
+      await setFavorite(item.id, nextFav);
+    } catch (err) {
+      setGifs((prev) =>
+        prev.some((g) => g.id === item.id)
+          ? prev.map((g) => (g.id === item.id ? { ...g, isFavorite: !nextFav } : g))
+          : [...prev, item]
+      );
+      showToast(String(err));
+    }
+  }, []);
+
+  const handleUseItem = useCallback(async (it: GifItem) => {
+    try {
+      const mode = await copyAndUseGif(it.id, false);
+      showToast(
+        mode === "link"
+          ? `Copied native GIF link for "${it.title}"`
+          : mode === "mp4"
+            ? `Copied MP4 loop for "${it.title}"`
+            : `Copied GIF file for "${it.title}"`
+      );
     } catch (err) {
       showToast(String(err));
     }
-  };
+  }, []);
+
+  const handleCopyLinkItem = useCallback(async (it: GifItem) => {
+    try {
+      await copyAndUseGif(it.id, false, "link");
+      showToast(`Copied native GIF link for "${it.title}"`);
+    } catch (err) {
+      showToast(String(err));
+    }
+  }, []);
+
+  const handleEditItem = useCallback((it: GifItem) => {
+    setEditingItem(it);
+  }, []);
+
+  const handleRemoveFromCollectionItem = useCallback(async (it: GifItem) => {
+    const colId = selectedCollectionIdRef.current;
+    if (!colId) return;
+    const snapshot = gifsRef.current;
+    setGifs((prev) => prev.filter((g) => g.id !== it.id));
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? { ...c, itemCount: Math.max(0, c.itemCount - 1) } : c))
+    );
+    showToast(`Removed "${it.title}" from pack`);
+    try {
+      await removeFromCollection(colId, it.id);
+    } catch (err) {
+      setGifs(snapshot);
+      refreshLibrary(false);
+      showToast(String(err));
+    }
+  }, []);
 
   const handleSaveSettings = async (override?: AppSettings, silent = false) => {
     const prev = settings;
@@ -400,11 +477,15 @@ export function App() {
   };
 
   const handleClearRecentHistory = async () => {
+    const snapshot = gifsRef.current;
+    if (sectionRef.current === "recent") {
+      setGifs([]);
+    }
+    showToast("Cleared recent history");
     try {
       await clearRecentHistory();
-      showToast("Cleared recent history");
-      refreshLibrary(true);
     } catch (e) {
+      setGifs(snapshot);
       showToast(String(e));
     }
   };
@@ -474,9 +555,27 @@ export function App() {
   return (
     <div className="h-screen w-screen select-none overflow-hidden bg-transparent">
       <div className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]">
-        <div className="pointer-events-none absolute -top-28 left-1/4 h-72 w-72 rounded-full bg-violet-600/25 blur-[90px]" />
-        <div className="pointer-events-none absolute bottom-0 right-1/6 h-80 w-80 rounded-full bg-fuchsia-600/18 blur-[100px]" />
-        <div className="pointer-events-none absolute top-1/2 -left-24 h-64 w-64 rounded-full bg-indigo-500/20 blur-[90px]" />
+        <div
+          className="pointer-events-none absolute -top-36 left-1/4 h-96 w-96 rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(124, 58, 237, 0.24) 0%, rgba(124, 58, 237, 0) 70%)",
+          }}
+        />
+        <div
+          className="pointer-events-none absolute -bottom-16 right-1/6 h-[26rem] w-[26rem] rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(192, 38, 211, 0.18) 0%, rgba(192, 38, 211, 0) 70%)",
+          }}
+        />
+        <div
+          className="pointer-events-none absolute top-1/2 -left-32 h-80 w-80 rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, rgba(99, 102, 241, 0) 70%)",
+          }}
+        />
 
         {/* Titlebar */}
         <header
@@ -802,15 +901,34 @@ export function App() {
             {section === "triage" ? (
               <TriageView
                 items={triageItems}
-                onUpdated={() => refreshLibrary(false)}
+                onUpdated={(patch) => {
+                  if (patch) {
+                    setGifs((prev) =>
+                      prev.map((g) =>
+                        g.id === patch.id
+                          ? {
+                              ...g,
+                              title: patch.title,
+                              universe: patch.universe,
+                              primaryVibe: patch.primaryVibe,
+                              isFavorite: patch.isFavorite,
+                            }
+                          : g
+                      )
+                    );
+                    refreshCounts();
+                  } else {
+                    refreshLibrary(false);
+                  }
+                }}
                 onConfirmGeneral={handleConfirmGeneral}
                 onToast={showToast}
               />
             ) : section === "discover" ? (
               <DiscoverView
-                onStarred={(msg) => {
-                  showToast(msg);
-                  refreshLibrary(false);
+                onStarred={(msg) => showToast(msg)}
+                onSyncComplete={() => {
+                  refreshCounts();
                   refreshBackupInfo();
                 }}
                 onToast={showToast}
@@ -868,42 +986,14 @@ export function App() {
                 renderItem={(item) => (
                   <MediaTile
                     item={item}
-                    alwaysAnimate={settings.alwaysAnimateGrid && isVisible}
-                    onUse={async (it) => {
-                      try {
-                        const mode = await copyAndUseGif(it.id, false);
-                        showToast(
-                          mode === "link"
-                            ? `Copied native GIF link for "${it.title}"`
-                            : mode === "mp4"
-                              ? `Copied MP4 loop for "${it.title}"`
-                              : `Copied GIF file for "${it.title}"`
-                        );
-                      } catch (err) {
-                        showToast(String(err));
-                      }
-                    }}
-                    onCopyLink={async (it) => {
-                      try {
-                        await copyAndUseGif(it.id, false, "link");
-                        showToast(`Copied native GIF link for "${it.title}"`);
-                      } catch (err) {
-                        showToast(String(err));
-                      }
-                    }}
+                    alwaysAnimate={settings.alwaysAnimateGrid && isVisible && !isMinimized}
+                    onUse={handleUseItem}
+                    onCopyLink={handleCopyLinkItem}
                     onToggleFavorite={handleToggleFavorite}
-                    onEdit={setEditingItem}
+                    onEdit={handleEditItem}
                     onRemoveFromCollection={
                       section === "collections" && selectedCollectionId
-                        ? async (it) => {
-                            try {
-                              await removeFromCollection(selectedCollectionId, it.id);
-                              showToast(`Removed "${it.title}" from pack`);
-                              refreshLibrary(false);
-                            } catch (err) {
-                              showToast(String(err));
-                            }
-                          }
+                        ? handleRemoveFromCollectionItem
                         : undefined
                     }
                   />
@@ -933,6 +1023,29 @@ export function App() {
           defaultCollectionId={selectedCollectionId}
           onClose={() => setEditingItem(null)}
           onSave={async (patch) => {
+            const snapshot = gifsRef.current;
+            setEditingItem(null);
+            showToast("Saved changes");
+            setGifs((prev) =>
+              prev
+                .map((g) =>
+                  g.id === patch.id
+                    ? {
+                        ...g,
+                        title: patch.title,
+                        universe: patch.universe,
+                        primaryVibe: patch.primaryVibe,
+                        tags: patch.tags,
+                      }
+                    : g
+                )
+                .filter((g) => {
+                  if (!hasCategoryFilters) return true;
+                  if (selectedUniverse !== "all" && g.universe !== selectedUniverse) return false;
+                  if (selectedVibe !== "all" && g.primaryVibe !== selectedVibe) return false;
+                  return true;
+                })
+            );
             try {
               await updateGifMetadata(
                 patch.id,
@@ -944,19 +1057,24 @@ export function App() {
               if (patch.collectionId) {
                 await addToCollection(patch.collectionId, patch.id);
               }
-              setEditingItem(null);
-              showToast("Saved changes");
-              refreshLibrary(false);
+              refreshCounts();
             } catch (err) {
+              setGifs(snapshot);
               showToast(String(err));
             }
           }}
           onDelete={async (id) => {
+            const snapshot = gifsRef.current;
+            setEditingItem(null);
+            setGifs((prev) => prev.filter((g) => g.id !== id));
+            setCounts((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+            showToast("Deleted reaction");
             try {
               await deleteGif(id);
-              setEditingItem(null);
-              refreshLibrary(false);
+              refreshCounts();
             } catch (err) {
+              setGifs(snapshot);
+              refreshLibrary(false);
               showToast(String(err));
             }
           }}

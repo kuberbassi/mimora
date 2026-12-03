@@ -265,6 +265,28 @@ pub fn convert_to_gif(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), Stri
     )
 }
 
+/// Compact 240px 12fps animated GIF solely for low-RAM grid scrolling.
+pub fn make_grid_preview(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), String> {
+    if let Some(p) = dest.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let s = src.to_string_lossy();
+    let d = dest.to_string_lossy();
+    run_ffmpeg(
+        ffmpeg,
+        &[
+            "-y",
+            "-i",
+            &s,
+            "-vf",
+            "fps=12,scale='min(240,iw)':-1:flags=bilinear,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer",
+            "-loop",
+            "0",
+            &d,
+        ],
+    )
+}
+
 pub fn convert_to_mp4(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), String> {
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;

@@ -87,13 +87,19 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         )
         .map_err(|e| e.to_string())?;
 
-    let mut tag_stmt = conn
-        .prepare(
-            "SELECT t.name FROM tags t
-             INNER JOIN gif_tags gt ON gt.tag_id = t.id
-             WHERE gt.gif_id = ?1",
-        )
-        .map_err(|e| e.to_string())?;
+    let mut tags_by_gif: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    {
+        let mut all_tags = conn
+            .prepare("SELECT gt.gif_id, t.name FROM gif_tags gt INNER JOIN tags t ON t.id = gt.tag_id")
+            .map_err(|e| e.to_string())?;
+        let tag_rows = all_tags
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for (gid, tname) in tag_rows.flatten() {
+            tags_by_gif.entry(gid).or_default().push(tname);
+        }
+    }
 
     let mut used_rel = HashSet::new();
     let rows = gif_stmt
@@ -125,11 +131,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
     let mut gifs = Vec::new();
     for row in rows.flatten() {
         let id = row.0.clone();
-        let tags: Vec<String> = tag_stmt
-            .query_map(params![id], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|t| t.ok())
-            .collect();
+        let tags = tags_by_gif.remove(&id).unwrap_or_default();
 
         let archived_rel_path = if include_archive_paths && Path::new(&row.3).is_file() {
             let clean_name = row.2.replace(['/', '\\', ':'], "_");
@@ -167,11 +169,22 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         });
     }
 
+    let mut items_by_col: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    {
+        let mut item_stmt = conn
+            .prepare("SELECT collection_id, gif_id FROM collection_items")
+            .map_err(|e| e.to_string())?;
+        let item_rows = item_stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        for (cid, gid) in item_rows.flatten() {
+            items_by_col.entry(cid).or_default().push(gid);
+        }
+    }
+
     let mut col_stmt = conn
         .prepare("SELECT id, name, description, created_at FROM collections")
-        .map_err(|e| e.to_string())?;
-    let mut item_stmt = conn
-        .prepare("SELECT gif_id FROM collection_items WHERE collection_id = ?1")
         .map_err(|e| e.to_string())?;
 
     let col_rows = col_stmt
@@ -187,11 +200,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
 
     let mut collections = Vec::new();
     for c in col_rows.flatten() {
-        let gif_ids: Vec<String> = item_stmt
-            .query_map(params![c.0], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?
-            .filter_map(|x| x.ok())
-            .collect();
+        let gif_ids = items_by_col.remove(&c.0).unwrap_or_default();
         collections.push(BackupCollectionRow {
             id: c.0,
             name: c.1,
@@ -220,7 +229,7 @@ pub fn write_auto_backup(db: &Database, app_data_dir: &Path) -> Result<String, S
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
-    let json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string(&manifest).map_err(|e| e.to_string())?;
     let tmp = dest.with_extension("json.tmp");
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;

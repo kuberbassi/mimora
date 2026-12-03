@@ -51,6 +51,10 @@ export async function toggleFavorite(gifId: string): Promise<boolean> {
   return invoke("toggle_favorite", { gifId });
 }
 
+export async function setFavorite(gifId: string, favorite: boolean): Promise<boolean> {
+  return invoke("set_favorite", { gifId, favorite });
+}
+
 export async function updateGifMetadata(
   gifId: string,
   title: string,

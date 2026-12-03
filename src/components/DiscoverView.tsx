@@ -10,16 +10,28 @@ import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
 interface DiscoverViewProps {
   onStarred: (msg: string) => void;
+  onSyncComplete?: () => void;
   onToast: (msg: string) => void;
   onOpenSettings: () => void;
 }
 
-export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverViewProps) {
+export function DiscoverView({
+  onStarred,
+  onSyncComplete,
+  onToast,
+  onOpenSettings,
+}: DiscoverViewProps) {
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const klipy = useKlipyDiscover({ enabled: true, query, debounceMs: 360 });
+  const klipy = useKlipyDiscover({
+    enabled: true,
+    query,
+    debounceMs: 360,
+    onSyncError: onToast,
+    onSyncComplete,
+  });
 
   const handleQueryChange = (next: string) => {
     setQuery(next);
@@ -45,15 +57,11 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
     }
   };
 
-  const handleToggleStar = async (item: ExternalGifResult) => {
-    try {
-      const state = await klipy.toggleStar(item);
-      onStarred(
-        state === "starred" ? `Starred "${item.title}" to Favourites` : "Removed from Favourites"
-      );
-    } catch (e) {
-      klipy.setError(String(e));
-    }
+  const handleToggleStar = (item: ExternalGifResult) => {
+    const state = klipy.toggleStar(item);
+    onStarred(
+      state === "starred" ? `Starred "${item.title}" to Favourites` : "Removed from Favourites"
+    );
   };
 
   return (
@@ -112,7 +120,7 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
           onEndReached={klipy.loadNextPage}
           getKey={(item, idx) => `${item.id}-${idx}`}
           renderItem={(item) => {
-            const isStarred = Boolean(klipy.starredMap[item.id]);
+            const isStarred = klipy.isItemStarred(item.id);
             const isCopied = copiedId === item.id;
             return (
               <div

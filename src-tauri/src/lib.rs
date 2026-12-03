@@ -6,12 +6,13 @@ mod ffmpeg;
 mod logic_engine;
 mod media;
 mod providers;
+mod webview_opt;
 
 use clipboard_win::ForegroundTarget;
 use db::{Database, MediaJob};
 use media::TenorRef;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
@@ -22,17 +23,26 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Notify;
 
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
+static PICKER_GEN: AtomicU64 = AtomicU64::new(0);
+static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub db: Arc<Database>,
     pub app_data_dir: PathBuf,
     pub media_notify: Arc<Notify>,
+    pub backup_notify: Arc<Notify>,
     pub last_target: Arc<Mutex<ForegroundTarget>>,
     pub http: reqwest::Client,
 }
 
+impl AppState {
+    pub fn schedule_auto_backup(&self) {
+        self.backup_notify.notify_one();
+    }
+}
+
 fn configure_webview2_memory_args() {
-    let extra = "--disk-cache-size=52428800 --disable-features=BackForwardCache --js-flags=--max-old-space-size=192";
+    let extra = "--disk-cache-size=25165824 --media-cache-size=25165824 --renderer-process-limit=1 --disable-features=BackForwardCache --js-flags=--max-old-space-size=160";
     let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         Ok(existing) if !existing.trim().is_empty() => format!("{existing} {extra}"),
         _ => extra.to_string(),
@@ -40,22 +50,18 @@ fn configure_webview2_memory_args() {
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
 }
 
-#[cfg(windows)]
 pub(crate) fn trim_working_set() {
-    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
-    unsafe {
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
-    }
+    webview_opt::trim_process_tree();
 }
 
-#[cfg(not(windows))]
-pub(crate) fn trim_working_set() {}
-
 pub(crate) fn open_main_window(app: &AppHandle) {
+    MAIN_MINIMIZED.store(false, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
+        webview_opt::resume_for_active(&w);
         let _ = w.unminimize();
+        let _ = w.show();
         let _ = w.set_focus();
+        let _ = w.emit("main-minimized", false);
         return;
     }
     if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {
@@ -66,12 +72,53 @@ pub(crate) fn open_main_window(app: &AppHandle) {
     }
 }
 
+fn schedule_picker_idle_cleanup(app: AppHandle, gen_id: u64) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(220)).await;
+        if PICKER_GEN.load(Ordering::Relaxed) != gen_id {
+            return;
+        }
+        let app_s = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if PICKER_GEN.load(Ordering::Relaxed) != gen_id {
+                return;
+            }
+            if let Some(picker) = app_s.get_webview_window("picker") {
+                if !picker.is_visible().unwrap_or(false) {
+                    webview_opt::suspend_for_idle(&picker);
+                    webview_opt::trim_process_tree();
+                }
+            }
+        });
+
+        let main_open = app.get_webview_window("main").is_some();
+        let destroy_delay_ms = if main_open { 35_000 } else { 4_000 };
+        tokio::time::sleep(std::time::Duration::from_millis(destroy_delay_ms)).await;
+        if PICKER_GEN.load(Ordering::Relaxed) != gen_id {
+            return;
+        }
+        let app_d = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if PICKER_GEN.load(Ordering::Relaxed) != gen_id {
+                return;
+            }
+            if let Some(picker) = app_d.get_webview_window("picker") {
+                if !picker.is_visible().unwrap_or(false) {
+                    let _ = picker.destroy();
+                    webview_opt::trim_process_tree();
+                }
+            }
+        });
+    });
+}
+
 pub(crate) fn hide_picker_window(app: &AppHandle) {
+    let gen_id = PICKER_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     if let Some(picker) = app.get_webview_window("picker") {
         let _ = picker.emit("picker-closed", ());
         let _ = picker.hide();
     }
-    trim_working_set();
+    schedule_picker_idle_cleanup(app.clone(), gen_id);
 }
 
 pub(crate) fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarget, auto_paste: bool) {
@@ -79,9 +126,9 @@ pub(crate) fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarge
     if auto_paste {
         let hwnd = target.hwnd;
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(75));
+            std::thread::sleep(std::time::Duration::from_millis(50));
             clipboard_win::focus(hwnd);
-            std::thread::sleep(std::time::Duration::from_millis(65));
+            std::thread::sleep(std::time::Duration::from_millis(45));
             clipboard_win::send_ctrl_v();
         });
     }
@@ -92,15 +139,31 @@ pub(crate) fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<Fore
         let is_visible = picker.is_visible().unwrap_or(false);
         if is_visible {
             hide_picker_window(app);
-        } else {
-            let fg = clipboard_win::capture_foreground();
-            if let Ok(mut guard) = last_target.lock() {
-                *guard = fg;
-            }
-            let _ = picker.center();
-            let _ = picker.show();
-            let _ = picker.set_focus();
-            let _ = picker.emit("picker-opened", ());
+            return;
+        }
+        PICKER_GEN.fetch_add(1, Ordering::Relaxed);
+        let fg = clipboard_win::capture_foreground();
+        if let Ok(mut guard) = last_target.lock() {
+            *guard = fg;
+        }
+        webview_opt::resume_for_active(&picker);
+        let _ = picker.center();
+        let _ = picker.show();
+        let _ = picker.set_focus();
+        let _ = picker.emit("picker-opened", ());
+        return;
+    }
+
+    PICKER_GEN.fetch_add(1, Ordering::Relaxed);
+    let fg = clipboard_win::capture_foreground();
+    if let Ok(mut guard) = last_target.lock() {
+        *guard = fg;
+    }
+    if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "picker") {
+        if let Ok(w) = WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.visible(true).build()) {
+            let _ = w.center();
+            let _ = w.set_focus();
+            let _ = w.emit("picker-opened", ());
         }
     }
 }
@@ -139,6 +202,7 @@ fn cleanup_stale_temp(temp_dir: &Path) {
 async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path, job: MediaJob) {
     let poster_dest = db.media_dir.join("posters").join(format!("{}_hd.png", job.id));
     let gif_dest = db.media_dir.join("gifs").join(format!("{}.gif", job.id));
+    let preview_dest = db.media_dir.join("previews").join(format!("{}.gif", job.id));
 
     let mut poster_out: Option<String> = poster_dest
         .is_file()
@@ -146,6 +210,15 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     let mut gif_out: Option<String> = gif_dest
         .is_file()
         .then(|| gif_dest.to_string_lossy().to_string());
+    let mut preview_out: Option<String> = job
+        .preview_path
+        .clone()
+        .filter(|p| Path::new(p).is_file())
+        .or_else(|| {
+            preview_dest
+                .is_file()
+                .then(|| preview_dest.to_string_lossy().to_string())
+        });
 
     if let Some(src) = &job.source_url {
         if let Some(tref) = TenorRef::parse(src) {
@@ -169,14 +242,15 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
 
     if poster_out.is_none() && !job.mime_type.starts_with("video/") {
         let jpg_dest = db.media_dir.join("posters").join(format!("{}.jpg", job.id));
-        if media::local_poster(Path::new(&job.local_path), &jpg_dest).is_ok() {
+        if jpg_dest.is_file() || media::local_poster(Path::new(&job.local_path), &jpg_dest).is_ok() {
             poster_out = Some(jpg_dest.to_string_lossy().to_string());
         }
     }
 
-    if (poster_out.is_none() || gif_out.is_none()) && job.mime_type.starts_with("video/") {
-        if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(app_data_dir) {
-            let src = PathBuf::from(&job.local_path);
+    let ff_resolved = ffmpeg::resolve_ffmpeg(app_data_dir);
+    if let Some((ff, _)) = ff_resolved {
+        let src = PathBuf::from(&job.local_path);
+        if job.mime_type.starts_with("video/") {
             if poster_out.is_none() {
                 let ff_c = ff.clone();
                 let src_c = src.clone();
@@ -190,8 +264,10 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
                 }
             }
             if gif_out.is_none() {
+                let ff_c = ff.clone();
+                let src_c = src.clone();
                 let g_c = gif_dest.clone();
-                if tokio::task::spawn_blocking(move || ffmpeg::convert_to_gif(&ff, &src, &g_c))
+                if tokio::task::spawn_blocking(move || ffmpeg::convert_to_gif(&ff_c, &src_c, &g_c))
                     .await
                     .map(|r| r.is_ok())
                     .unwrap_or(false)
@@ -200,13 +276,38 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
                 }
             }
         }
+
+        let needs_micro_preview = preview_out.is_none()
+            && (job.mime_type.starts_with("video/")
+                || (job.source_url.is_none() && job.file_size > 400_000));
+        if needs_micro_preview {
+            let preview_src = gif_out.as_ref().map(PathBuf::from).unwrap_or_else(|| src.clone());
+            let prev_c = preview_dest.clone();
+            if tokio::task::spawn_blocking(move || ffmpeg::make_grid_preview(&ff, &preview_src, &prev_c))
+                .await
+                .map(|r| r.is_ok())
+                .unwrap_or(false)
+            {
+                preview_out = Some(preview_dest.to_string_lossy().to_string());
+            }
+        }
+    } else if preview_out.is_none() {
+        preview_out = gif_out.clone();
     }
 
     if let Some(ref gpath) = gif_out {
         let _ = db.set_gif_path(&job.id, gpath);
     }
 
-    let state = if poster_out.is_some() || gif_out.is_some() { 1 } else { 2 };
+    let state = if preview_out.is_some()
+        || (poster_out.is_some() && !job.mime_type.starts_with("video/") && job.file_size <= 400_000)
+    {
+        3
+    } else if poster_out.is_some() || gif_out.is_some() {
+        1
+    } else {
+        2
+    };
     let phash = poster_out
         .as_deref()
         .and_then(|p| media::compute_dhash(Path::new(p)));
@@ -214,10 +315,30 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     let _ = db.set_media(
         &job.id,
         poster_out.as_deref(),
-        gif_out.as_deref(),
+        preview_out.as_deref(),
         phash.as_deref(),
         state,
     );
+}
+
+fn spawn_backup_worker(db: Arc<Database>, app_data_dir: PathBuf, notify: Arc<Notify>) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            notify.notified().await;
+            loop {
+                tokio::select! {
+                    _ = notify.notified() => continue,
+                    _ = tokio::time::sleep(std::time::Duration::from_millis(1200)) => break,
+                }
+            }
+            let db_c = db.clone();
+            let dir_c = app_data_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let _ = backup::write_auto_backup(&db_c, &dir_c);
+            })
+            .await;
+        }
+    });
 }
 
 fn spawn_media_worker(
@@ -230,7 +351,8 @@ fn spawn_media_worker(
     tauri::async_runtime::spawn(async move {
         let sem = Arc::new(tokio::sync::Semaphore::new(10));
         loop {
-            let jobs = db.pending_media(16).unwrap_or_default();
+            let has_ff = ffmpeg::resolve_ffmpeg(&app_data_dir).is_some();
+            let jobs = db.pending_media(16, has_ff).unwrap_or_default();
             if jobs.is_empty() {
                 notify.notified().await;
                 continue;
@@ -272,6 +394,7 @@ pub fn run() {
             cleanup_stale_temp(&db.media_dir.join("_tmp"));
 
             let media_notify = Arc::new(Notify::new());
+            let backup_notify = Arc::new(Notify::new());
             let last_target = Arc::new(Mutex::new(ForegroundTarget::default()));
             let http = media::http_client();
 
@@ -297,6 +420,7 @@ pub fn run() {
                 data_dir.clone(),
                 media_notify.clone(),
             );
+            spawn_backup_worker(db.clone(), data_dir.clone(), backup_notify.clone());
 
             let settings = db.get_settings().unwrap_or_default();
             let _ = register_shortcut(app.handle(), &settings.shortcut, last_target.clone());
@@ -344,11 +468,12 @@ pub fn run() {
                     .build(app);
             }
 
-            let _ = backup::write_auto_backup(&db, &data_dir);
+            backup_notify.notify_one();
             app.manage(AppState {
                 db,
                 app_data_dir: data_dir,
                 media_notify,
+                backup_notify,
                 last_target,
                 http,
             });
@@ -356,18 +481,51 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { .. } = event {
-                    let close_to_tray = window
-                        .app_handle()
-                        .try_state::<AppState>()
-                        .and_then(|s| s.db.get_settings().ok())
-                        .map(|s| s.close_to_tray)
-                        .unwrap_or(true);
-                    if !close_to_tray {
-                        ALLOW_EXIT.store(true, Ordering::Relaxed);
+                match event {
+                    WindowEvent::CloseRequested { .. } => {
+                        MAIN_MINIMIZED.store(false, Ordering::Relaxed);
+                        let close_to_tray = window
+                            .app_handle()
+                            .try_state::<AppState>()
+                            .and_then(|s| s.db.get_settings().ok())
+                            .map(|s| s.close_to_tray)
+                            .unwrap_or(true);
+                        if !close_to_tray {
+                            ALLOW_EXIT.store(true, Ordering::Relaxed);
+                        } else if let Some(picker) = window.app_handle().get_webview_window("picker") {
+                            if !picker.is_visible().unwrap_or(false) {
+                                let _ = picker.destroy();
+                            }
+                        }
+                        trim_working_set();
                     }
-                    // Allow main window to destroy on close so WebView2 memory returns to zero in tray
-                    trim_working_set();
+                    WindowEvent::Resized(_) => {
+                        let is_min = window.is_minimized().unwrap_or(false);
+                        let was_min = MAIN_MINIMIZED.swap(is_min, Ordering::Relaxed);
+                        if is_min != was_min {
+                            if is_min {
+                                let app = window.app_handle().clone();
+                                tauri::async_runtime::spawn(async move {
+                                    tokio::time::sleep(std::time::Duration::from_millis(160)).await;
+                                    if !MAIN_MINIMIZED.load(Ordering::Relaxed) {
+                                        return;
+                                    }
+                                    let app_c = app.clone();
+                                    let _ = app.run_on_main_thread(move || {
+                                        if let Some(w) = app_c.get_webview_window("main") {
+                                            if w.is_minimized().unwrap_or(false) {
+                                                webview_opt::suspend_for_idle(&w);
+                                                webview_opt::trim_process_tree();
+                                            }
+                                        }
+                                    });
+                                });
+                            } else if let Some(w) = window.app_handle().get_webview_window("main") {
+                                webview_opt::resume_for_active(&w);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         })
@@ -375,6 +533,7 @@ pub fn run() {
             commands::library_cmds::search_gifs,
             commands::library_cmds::get_category_counts,
             commands::library_cmds::toggle_favorite,
+            commands::library_cmds::set_favorite,
             commands::library_cmds::update_gif_metadata,
             commands::library_cmds::delete_gif,
             commands::library_cmds::clear_recent_history,

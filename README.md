@@ -25,11 +25,13 @@
 | **Drag & Drop** | Drag any reaction straight out of the Quick Picker into desktop apps or browser tabs |
 | **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 9 reaction vibes (`Me IRL`, `General`, and 7 reactions) |
 | **Typo-Tolerant Search** | Matches titles, tags, vibes, and fuzzy queries offline in milliseconds |
+| **Instant Actions** | Optimistic 0 ms Heart, Star, Edit, Delete, and Triage updates backed by debounced non-blocking snapshots |
 | **One-Key Triage** | Stage categories with `1-9` (`Me IRL` &amp; `General` included), `A`/`L` (type), `F` (fav), `N` (rename), and `Enter` to confirm |
 | **URL & Folder Import** | Paste Tenor, KLIPY, Google, or direct media URLs, or import folders with perceptual duplicate detection |
-| **Offline FFmpeg Sidecar** | Optional 1-click local `ffmpeg.exe` install for offline `.mp4` &harr; `.gif` conversion |
-| **KLIPY Discover** | Infinite-scroll GIF discovery with 1-click Star to Favourites (Powered by KLIPY) |
-| **Portable Backup** | Automatic snapshots plus 1-click `.zip` export and restore (library, collections, settings, API key) |
+| **Offline FFmpeg Sidecar** | Optional 1-click `ffmpeg.exe` in app data for offline `.mp4` &harr; `.gif` conversion and compact `240px` grid micro-previews |
+| **KLIPY Discover** | Infinite scroll with direct 1-click copy/paste and instant Star to Favourites (Powered by KLIPY) |
+| **Tray & Memory Engine** | Virtualized grid unloading, WebView2 minimize/hide suspension, child working-set trim, and idle tray UI teardown |
+| **Portable Backup** | Debounced local snapshots, 1-click `.zip` export and restore, and clean factory reset (library, packs, settings, API key, sidecar) |
 
 <br />
 
@@ -47,7 +49,7 @@
 
 ## Tech Stack
 
-`Tauri 2` &middot; `React 19` &middot; `TypeScript` &middot; `Tailwind CSS v4` &middot; `Motion` &middot; `Phosphor Icons` &middot; `Rust` &middot; `SQLite (WAL)` &middot; `Win32 Clipboard / Shell`
+`Tauri 2` &middot; `React 19` &middot; `TypeScript` &middot; `Tailwind CSS v4` &middot; `Motion` &middot; `Phosphor Icons` &middot; `Rust` &middot; `SQLite (WAL)` &middot; `WebView2 COM` &middot; `Win32 Clipboard / Shell`
 
 <br />
 

@@ -2,10 +2,10 @@ use crate::clipboard_win::ForegroundTarget;
 use crate::db::{Database, GifItem, ImportSummary};
 use crate::media::TenorRef;
 use crate::providers::{ExternalGifResult, ExternalSearchResponse};
-use crate::{backup, clipboard_win, dispatch_paste_to_target, ffmpeg, media, providers, toggle_picker_window, AppState};
+use crate::{clipboard_win, dispatch_paste_to_target, ffmpeg, media, providers, toggle_picker_window, AppState};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 pub fn import_folder(
@@ -17,7 +17,7 @@ pub fn import_folder(
         .db
         .import_folder(&PathBuf::from(folder_path), copy_to_library.unwrap_or(false))?;
     state.media_notify.notify_one();
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
     Ok(summary)
 }
 
@@ -39,7 +39,7 @@ pub fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Resu
         }
     }
     state.media_notify.notify_one();
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
     Ok(summary)
 }
 
@@ -66,7 +66,7 @@ pub async fn import_from_url(
         state.db.set_favorite(&gif_id, true)?;
     }
     state.media_notify.notify_one();
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
     state.db.get_gif(&gif_id)
 }
 
@@ -237,9 +237,17 @@ pub async fn search_klipy_gifs(
 
 #[tauri::command]
 pub async fn star_klipy_gif(
+    app: AppHandle,
     state: State<'_, AppState>,
     item: ExternalGifResult,
 ) -> Result<String, String> {
+    if let Some(existing_id) = state.db.find_id_by_source_url(&item.download_url)? {
+        state.db.set_favorite(&existing_id, true)?;
+        state.schedule_auto_backup();
+        let _ = app.emit("library-changed", ());
+        return Ok(existing_id);
+    }
+
     let temp_dir = state.db.media_dir.join("_tmp");
     let downloaded = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
     let res = state.db.import_single_file(
@@ -254,7 +262,8 @@ pub async fn star_klipy_gif(
     let (gif_id, _) = res?;
     state.db.set_favorite(&gif_id, true)?;
     state.media_notify.notify_one();
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
     Ok(gif_id)
 }
 

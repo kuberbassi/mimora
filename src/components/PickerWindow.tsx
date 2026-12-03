@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Check,
   Clock,
@@ -21,6 +22,7 @@ import {
   getSettings,
   hidePicker,
   searchGifs,
+  setFavorite,
   useKlipyGif,
 } from "../api";
 import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
@@ -70,7 +72,14 @@ export function PickerWindow() {
   const loadSeqRef = useRef(0);
 
   const isCategoryScope = scope === "all" || scope === "local" || scope === "favorites";
-  const klipy = useKlipyDiscover({ enabled: isOpen && scope === "discover", query, debounceMs: 320 });
+  const klipy = useKlipyDiscover({
+    enabled: isOpen && scope === "discover",
+    query,
+    debounceMs: 320,
+  });
+
+  const liveStateRef = useRef({ isOpen, query, scope, universe, vibe });
+  liveStateRef.current = { isOpen, query, scope, universe, vibe };
 
   useEffect(() => {
     getSettings()
@@ -91,44 +100,47 @@ export function PickerWindow() {
     };
   }, []);
 
-  const loadLibrary = async (
-    q: string,
-    activeScope: QuickScope,
-    activeUniverse: UniverseId,
-    activeVibe: VibeId,
-    resetScroll = true
-  ) => {
-    if (activeScope === "discover") return;
-    const useCategoryFilters =
-      activeScope === "all" || activeScope === "local" || activeScope === "favorites";
-    const seq = ++loadSeqRef.current;
-    try {
-      const res = await searchGifs({
-        query: q,
-        sourceType: activeScope === "local" ? "local" : undefined,
-        favoritesOnly: activeScope === "favorites",
-        recentOnly: activeScope === "recent",
-        universe: useCategoryFilters && activeUniverse !== "all" ? activeUniverse : undefined,
-        vibe: useCategoryFilters && activeVibe !== "all" ? activeVibe : undefined,
-      });
-      if (seq !== loadSeqRef.current) return;
-      setItems(res.items);
-      setSuggestion(res.suggestion);
-      if (resetScroll) {
-        setSelectedIdx(0);
-        if (scrollContainerRef.current) {
-          scrollContainerRef.current.scrollTop = 0;
+  const loadLibrary = useCallback(
+    async (
+      q: string,
+      activeScope: QuickScope,
+      activeUniverse: UniverseId,
+      activeVibe: VibeId,
+      resetScroll = true
+    ) => {
+      if (activeScope === "discover") return;
+      const useCategoryFilters =
+        activeScope === "all" || activeScope === "local" || activeScope === "favorites";
+      const seq = ++loadSeqRef.current;
+      try {
+        const res = await searchGifs({
+          query: q,
+          sourceType: activeScope === "local" ? "local" : undefined,
+          favoritesOnly: activeScope === "favorites",
+          recentOnly: activeScope === "recent",
+          universe: useCategoryFilters && activeUniverse !== "all" ? activeUniverse : undefined,
+          vibe: useCategoryFilters && activeVibe !== "all" ? activeVibe : undefined,
+        });
+        if (seq !== loadSeqRef.current) return;
+        setItems(res.items);
+        setSuggestion(res.suggestion);
+        if (resetScroll) {
+          setSelectedIdx(0);
+          if (scrollContainerRef.current) {
+            scrollContainerRef.current.scrollTop = 0;
+          }
         }
+      } catch (err) {
+        console.error("Failed to load picker items:", err);
       }
-    } catch (err) {
-      console.error("Failed to load picker items:", err);
-    }
-  };
+    },
+    []
+  );
 
   useEffect(() => {
     if (!isOpen) return;
     loadLibrary(query, scope, universe, vibe, true);
-  }, [isOpen, query, scope, universe, vibe]);
+  }, [isOpen, query, scope, universe, vibe, loadLibrary]);
 
   useEffect(() => {
     if (isOpen && scope === "discover" && scrollContainerRef.current) {
@@ -137,6 +149,16 @@ export function PickerWindow() {
   }, [isOpen, klipy.debouncedQuery, scope]);
 
   useEffect(() => {
+    getCurrentWindow()
+      .isVisible()
+      .then((visible) => {
+        if (visible) {
+          setIsOpen(true);
+          setTimeout(() => inputRef.current?.focus(), 40);
+        }
+      })
+      .catch(() => {});
+
     inputRef.current?.focus();
     const unlistenOpen = listen("picker-opened", () => {
       setIsOpen(true);
@@ -149,7 +171,6 @@ export function PickerWindow() {
           setSettingsLoaded(true);
         })
         .catch(() => {});
-      loadLibrary("", scope, universe, vibe, true);
       setTimeout(() => inputRef.current?.focus(), 40);
     });
     const unlistenClosed = listen("picker-closed", () => {
@@ -157,25 +178,48 @@ export function PickerWindow() {
       setItems([]);
       klipy.clearResults();
     });
-    const unlistenMedia = listen("media-batch-ready", () => {
-      if (isOpen) {
-        loadLibrary(query, scope, universe, vibe, false);
+    const refreshIfOpen = () => {
+      const cur = liveStateRef.current;
+      if (cur.isOpen && cur.scope !== "discover") {
+        loadLibrary(cur.query, cur.scope, cur.universe, cur.vibe, false);
       }
-    });
+    };
+    const unlistenMedia = listen("media-batch-ready", refreshIfOpen);
+    const unlistenLibrary = listen("library-changed", refreshIfOpen);
     return () => {
       unlistenOpen.then((fn) => fn());
       unlistenClosed.then((fn) => fn());
       unlistenMedia.then((fn) => fn());
+      unlistenLibrary.then((fn) => fn());
     };
-  }, [isOpen, query, scope, universe, vibe]);
+  }, [loadLibrary]);
 
-  const handleUseLibrary = async (item: GifItem) => {
+  const handleUseLibrary = useCallback(async (item: GifItem) => {
     try {
       await copyAndUseGif(item.id, true);
     } catch (err) {
       console.error("Copy failed:", err);
     }
-  };
+  }, []);
+
+  const handleToggleFavorite = useCallback(async (item: GifItem) => {
+    const nextFav = !item.isFavorite;
+    setItems((prev) =>
+      liveStateRef.current.scope === "favorites" && !nextFav
+        ? prev.filter((g) => g.id !== item.id)
+        : prev.map((g) => (g.id === item.id ? { ...g, isFavorite: nextFav } : g))
+    );
+    try {
+      await setFavorite(item.id, nextFav);
+    } catch (err) {
+      setItems((prev) =>
+        prev.some((g) => g.id === item.id)
+          ? prev.map((g) => (g.id === item.id ? { ...g, isFavorite: !nextFav } : g))
+          : [...prev, item]
+      );
+      console.error("Favorite toggle failed:", err);
+    }
+  }, []);
 
   const handleUseKlipy = async (item: ExternalGifResult) => {
     try {
@@ -189,10 +233,12 @@ export function PickerWindow() {
   };
 
   const handleClearRecent = async () => {
+    const prev = items;
+    setItems([]);
     try {
       await clearRecentHistory();
-      setItems([]);
     } catch (err) {
+      setItems(prev);
       console.error("Failed to clear history:", err);
     }
   };
@@ -280,8 +326,20 @@ export function PickerWindow() {
         transition={{ type: "spring", stiffness: 460, damping: 32 }}
         className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]"
       >
-        <div className="pointer-events-none absolute -top-20 -left-16 h-56 w-56 rounded-full bg-violet-600/25 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 -right-12 h-64 w-64 rounded-full bg-fuchsia-600/20 blur-3xl" />
+        <div
+          className="pointer-events-none absolute -top-24 -left-20 h-72 w-72 rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(139, 92, 246, 0.24) 0%, rgba(139, 92, 246, 0) 70%)",
+          }}
+        />
+        <div
+          className="pointer-events-none absolute -bottom-28 -right-16 h-80 w-80 rounded-full"
+          style={{
+            background:
+              "radial-gradient(circle, rgba(217, 70, 239, 0.2) 0%, rgba(217, 70, 239, 0) 70%)",
+          }}
+        />
 
         {/* Search Bar */}
         <div
@@ -471,7 +529,7 @@ export function PickerWindow() {
               onEndReached={klipy.loadNextPage}
               getKey={(item, idx) => `${item.id}-${idx}`}
               renderItem={(item, idx) => {
-                const isStarred = Boolean(klipy.starredMap[item.id]);
+                const isStarred = klipy.isItemStarred(item.id);
                 const isSelected = idx === selectedIdx;
                 const isCopied = copiedKlipyId === item.id;
                 return (
@@ -496,7 +554,7 @@ export function PickerWindow() {
                       whileTap={{ scale: 0.85 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        klipy.toggleStar(item).catch((err) => klipy.setError(String(err)));
+                        klipy.toggleStar(item);
                       }}
                       aria-label={isStarred ? "Unstar" : "Star"}
                       className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-colors ${
@@ -551,6 +609,7 @@ export function PickerWindow() {
                 alwaysAnimate={alwaysAnimateGrid}
                 selected={idx === selectedIdx}
                 onUse={handleUseLibrary}
+                onToggleFavorite={handleToggleFavorite}
               />
             )}
           />

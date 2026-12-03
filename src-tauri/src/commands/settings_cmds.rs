@@ -22,7 +22,7 @@ pub fn save_settings(
         return Err(err);
     }
     state.db.save_settings(&settings)?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
     let _ = app.emit("settings-changed", settings);
     Ok(())
 }
@@ -56,7 +56,7 @@ pub fn restore_backup(
         let _ = app.emit("settings-changed", settings);
     }
     state.media_notify.notify_one();
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
     Ok(summary)
 }
 

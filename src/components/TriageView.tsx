@@ -9,14 +9,20 @@ import {
   VideoCamera,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
-import { mediaUrl, toggleFavorite, updateGifMetadata } from "../api";
+import { mediaUrl, setFavorite, updateGifMetadata } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
 import { VibeIcon } from "./VibeIcon";
 
 interface TriageViewProps {
   items: GifItem[];
-  onUpdated: () => void;
+  onUpdated: (patch?: {
+    id: string;
+    title: string;
+    universe: string;
+    primaryVibe: string;
+    isFavorite: boolean;
+  }) => void;
   onConfirmGeneral: (gifId: string) => void;
   onToast: (msg: string) => void;
 }
@@ -59,18 +65,33 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
   const handleConfirm = async () => {
     if (!current || saving) return;
     setSaving(true);
+    const targetId = current.id;
+    const cleanTitle = titleDraft.trim() || current.title;
+    const nextUniverse = universeDraft;
+    const nextVibe = vibeDraft;
+    const nextFav = favDraft;
+    const favChanged = nextFav !== current.isFavorite;
     try {
-      const cleanTitle = titleDraft.trim() || current.title;
-      await updateGifMetadata(current.id, cleanTitle, universeDraft, vibeDraft, current.tags);
-      if (favDraft !== current.isFavorite) {
-        await toggleFavorite(current.id);
-      }
-      if (vibeDraft === "general") {
-        onConfirmGeneral(current.id);
+      const vibeLabel = VIBES.find((v) => v.id === nextVibe)?.label ?? nextVibe;
+      if (nextVibe === "general") {
+        onConfirmGeneral(targetId);
       }
       setSortedCount((c) => c + 1);
-      const vibeLabel = VIBES.find((v) => v.id === vibeDraft)?.label ?? vibeDraft;
       onToast(`Saved "${cleanTitle}" as ${vibeLabel}`);
+      onUpdated({
+        id: targetId,
+        title: cleanTitle,
+        universe: nextUniverse,
+        primaryVibe: nextVibe,
+        isFavorite: nextFav,
+      });
+
+      await Promise.all([
+        updateGifMetadata(targetId, cleanTitle, nextUniverse, nextVibe, current.tags),
+        favChanged ? setFavorite(targetId, nextFav) : Promise.resolve(nextFav),
+      ]);
+    } catch (err) {
+      onToast(String(err));
       onUpdated();
     } finally {
       setSaving(false);

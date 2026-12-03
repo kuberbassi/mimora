@@ -1,6 +1,6 @@
 use crate::db::{CategoryCounts, Collection, GifQuery, SearchResponse};
-use crate::{backup, AppState};
-use tauri::State;
+use crate::AppState;
+use tauri::{AppHandle, Emitter, State};
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
@@ -37,14 +37,33 @@ pub fn get_category_counts(
 }
 
 #[tauri::command]
-pub fn toggle_favorite(state: State<'_, AppState>, gif_id: String) -> Result<bool, String> {
+pub fn toggle_favorite(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    gif_id: String,
+) -> Result<bool, String> {
     let res = state.db.toggle_favorite(&gif_id)?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
     Ok(res)
 }
 
 #[tauri::command]
+pub fn set_favorite(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    gif_id: String,
+    favorite: bool,
+) -> Result<bool, String> {
+    state.db.set_favorite(&gif_id, favorite)?;
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
+    Ok(favorite)
+}
+
+#[tauri::command]
 pub fn update_gif_metadata(
+    app: AppHandle,
     state: State<'_, AppState>,
     gif_id: String,
     title: String,
@@ -55,21 +74,24 @@ pub fn update_gif_metadata(
     state
         .db
         .update_gif_metadata(&gif_id, &title, &universe, &primary_vibe, &tags)?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn delete_gif(state: State<'_, AppState>, gif_id: String) -> Result<(), String> {
+pub fn delete_gif(app: AppHandle, state: State<'_, AppState>, gif_id: String) -> Result<(), String> {
     state.db.delete_gif(&gif_id)?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
     Ok(())
 }
 
 #[tauri::command]
-pub fn clear_recent_history(state: State<'_, AppState>) -> Result<(), String> {
+pub fn clear_recent_history(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.db.clear_recent_history()?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    state.schedule_auto_backup();
+    let _ = app.emit("library-changed", ());
     Ok(())
 }
 
@@ -84,9 +106,11 @@ pub fn create_collection(
     name: String,
     description: Option<String>,
 ) -> Result<Collection, String> {
-    state
+    let col = state
         .db
-        .create_collection(&name, description.as_deref().unwrap_or(""))
+        .create_collection(&name, description.as_deref().unwrap_or(""))?;
+    state.schedule_auto_backup();
+    Ok(col)
 }
 
 #[tauri::command]
@@ -95,7 +119,9 @@ pub fn add_to_collection(
     collection_id: String,
     gif_id: String,
 ) -> Result<(), String> {
-    state.db.add_to_collection(&collection_id, &gif_id)
+    state.db.add_to_collection(&collection_id, &gif_id)?;
+    state.schedule_auto_backup();
+    Ok(())
 }
 
 #[tauri::command]
@@ -104,7 +130,9 @@ pub fn remove_from_collection(
     collection_id: String,
     gif_id: String,
 ) -> Result<(), String> {
-    state.db.remove_from_collection(&collection_id, &gif_id)
+    state.db.remove_from_collection(&collection_id, &gif_id)?;
+    state.schedule_auto_backup();
+    Ok(())
 }
 
 #[tauri::command]
@@ -113,10 +141,14 @@ pub fn rename_collection(
     collection_id: String,
     name: String,
 ) -> Result<(), String> {
-    state.db.rename_collection(&collection_id, &name)
+    state.db.rename_collection(&collection_id, &name)?;
+    state.schedule_auto_backup();
+    Ok(())
 }
 
 #[tauri::command]
 pub fn delete_collection(state: State<'_, AppState>, collection_id: String) -> Result<(), String> {
-    state.db.delete_collection(&collection_id)
+    state.db.delete_collection(&collection_id)?;
+    state.schedule_auto_backup();
+    Ok(())
 }

@@ -111,6 +111,8 @@ pub struct MediaJob {
     pub local_path: String,
     pub mime_type: String,
     pub source_url: Option<String>,
+    pub file_size: i64,
+    pub preview_path: Option<String>,
 }
 
 #[derive(Default)]
@@ -253,7 +255,11 @@ impl Database {
             "CREATE INDEX IF NOT EXISTS idx_gifs_universe ON gifs(universe);
              CREATE INDEX IF NOT EXISTS idx_gifs_vibe ON gifs(primary_vibe);
              CREATE INDEX IF NOT EXISTS idx_gifs_media ON gifs(media_state);
-             CREATE INDEX IF NOT EXISTS idx_gif_tags_gif ON gif_tags(gif_id);",
+             CREATE INDEX IF NOT EXISTS idx_gifs_source_url ON gifs(source_url);
+             CREATE INDEX IF NOT EXISTS idx_gifs_share_url ON gifs(share_url);
+             CREATE INDEX IF NOT EXISTS idx_gifs_last_used ON gifs(last_used_at);
+             CREATE INDEX IF NOT EXISTS idx_gif_tags_gif ON gif_tags(gif_id);
+             CREATE INDEX IF NOT EXISTS idx_collection_items_col ON collection_items(collection_id);",
         )
         .map_err(|e| e.to_string())?;
 
@@ -507,25 +513,28 @@ impl Database {
             .map_err(|e| e.to_string())
     }
 
-    pub fn pending_media(&self, limit: usize) -> Result<Vec<MediaJob>, String> {
+    pub fn pending_media(&self, limit: usize, has_ffmpeg: bool) -> Result<Vec<MediaJob>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT g.id, g.local_path, g.mime_type, g.source_url FROM gifs g
+                "SELECT g.id, g.local_path, g.mime_type, g.source_url, g.file_size, g.preview_path FROM gifs g
                  LEFT JOIN favorites f ON f.gif_id = g.id
                  WHERE g.media_state = 0
                     OR (g.gif_path IS NULL AND g.source_url IS NOT NULL AND g.media_state = 1)
+                    OR (?2 = 1 AND g.media_state = 1 AND g.preview_path IS NULL AND (g.file_size > 400000 OR g.mime_type LIKE 'video/%'))
                  ORDER BY (f.gif_id IS NOT NULL) DESC, g.use_count DESC, g.created_at DESC
                  LIMIT ?1",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map(params![limit as i64], |r| {
+            .query_map(params![limit as i64, i64::from(has_ffmpeg)], |r| {
                 Ok(MediaJob {
                     id: r.get(0)?,
                     local_path: r.get(1)?,
                     mime_type: r.get(2)?,
                     source_url: r.get(3)?,
+                    file_size: r.get(4)?,
+                    preview_path: r.get(5)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -556,7 +565,11 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut out = HashMap::new();
         let mut stmt = conn
-            .prepare_cached("SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1")
+            .prepare_cached(
+                "SELECT g.id FROM gifs g
+                 INNER JOIN favorites f ON f.gif_id = g.id
+                 WHERE g.source_url = ?1 OR g.share_url = ?1",
+            )
             .map_err(|e| e.to_string())?;
         for u in urls {
             if let Ok(Some(id)) = stmt.query_row(params![u], |r| r.get::<_, String>(0)).optional() {
@@ -564,6 +577,17 @@ impl Database {
             }
         }
         Ok(out)
+    }
+
+    pub fn find_id_by_source_url(&self, url: &str) -> Result<Option<String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1 LIMIT 1",
+            params![url],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
     }
 
     pub fn set_gif_path(&self, gif_id: &str, path: &str) -> Result<(), String> {
@@ -809,6 +833,21 @@ mod tests {
             .len(),
             0
         );
+
+        let klip = tmp.join("klipy-sample.gif");
+        fs::write(&klip, b"GIF89a_klipy").unwrap();
+        let klip_url = "https://cdn.klipy.com/sample.gif";
+        let (klip_id, _) = db
+            .import_single_file(&klip, false, Some("klipy"), Some(klip_url), Some(klip_url), &[])
+            .unwrap();
+        db.set_favorite(&klip_id, true).unwrap();
+        assert_eq!(
+            db.match_owned_urls(&[klip_url.to_string()]).unwrap().get(klip_url),
+            Some(&klip_id)
+        );
+        db.set_favorite(&klip_id, false).unwrap();
+        assert!(db.match_owned_urls(&[klip_url.to_string()]).unwrap().is_empty());
+        assert_eq!(db.find_id_by_source_url(klip_url).unwrap(), Some(klip_id));
 
         let _ = fs::remove_dir_all(&tmp);
     }

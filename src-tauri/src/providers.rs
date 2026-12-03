@@ -160,7 +160,8 @@ pub async fn download_to_temp(
         clean_slug.chars().take(48).collect()
     };
 
-    let dest = temp_dir.join(format!("{name}.{ext}"));
+    let uniq = &uuid::Uuid::new_v4().simple().to_string()[..8];
+    let dest = temp_dir.join(format!("{name}-{uniq}.{ext}"));
     let bytes = res.bytes().await.map_err(|e| e.to_string())?;
     fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(dest)

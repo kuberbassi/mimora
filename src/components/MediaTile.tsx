@@ -43,6 +43,7 @@ export const MediaTile = memo(function MediaTile({
   const vibeMeta = VIBES.find((v) => v.id === item.primaryVibe);
 
   const posterSrc = item.posterPath ? mediaUrl(item.posterPath) : null;
+  const previewSrc = item.previewPath ? mediaUrl(item.previewPath) : null;
   const gifSrc = item.gifPath ? mediaUrl(item.gifPath) : null;
   const rawSrc = mediaUrl(item.localPath);
 
@@ -122,10 +123,20 @@ export const MediaTile = memo(function MediaTile({
 
   const shouldAnimate = alwaysAnimate || hovered || selected;
   const imgSrc = shouldAnimate
-    ? gifSrc ?? (!isVideo ? rawSrc : posterSrc)
-    : posterSrc ?? (!isVideo ? rawSrc : null);
+    ? previewSrc ?? gifSrc ?? (!isVideo ? rawSrc : posterSrc)
+    : posterSrc ?? previewSrc ?? (!isVideo ? rawSrc : null);
 
   const showVideoFallback = !imgSrc && isVideo;
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !showVideoFallback) return;
+    if (shouldAnimate) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [shouldAnimate, showVideoFallback]);
 
   return (
     <div
@@ -159,7 +170,8 @@ export const MediaTile = memo(function MediaTile({
           muted
           loop
           playsInline
-          preload="metadata"
+          autoPlay={shouldAnimate}
+          preload={shouldAnimate ? "auto" : "none"}
           className="h-full w-full object-cover"
         />
       ) : (
