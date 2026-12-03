@@ -394,6 +394,9 @@ pub fn run() {
     configure_webview2_memory_args();
 
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            open_main_window(app);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -473,6 +476,7 @@ pub fn run() {
                             ALLOW_EXIT.store(true, Ordering::Relaxed);
                             if let Some(st) = app.try_state::<AppState>() {
                                 let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
+                                let _ = st.db.checkpoint_wal();
                             }
                             app.exit(0);
                         }
@@ -497,20 +501,29 @@ pub fn run() {
                 match event {
                     WindowEvent::CloseRequested { .. } => {
                         MAIN_MINIMIZED.store(false, Ordering::Relaxed);
-                        let close_to_tray = window
-                            .app_handle()
+                        let app = window.app_handle().clone();
+                        let close_to_tray = app
                             .try_state::<AppState>()
                             .and_then(|s| s.db.get_settings().ok())
                             .map(|s| s.close_to_tray)
                             .unwrap_or(true);
                         if !close_to_tray {
                             ALLOW_EXIT.store(true, Ordering::Relaxed);
-                        } else if let Some(picker) = window.app_handle().get_webview_window("picker") {
-                            if !picker.is_visible().unwrap_or(false) {
-                                let _ = picker.destroy();
+                            if let Some(st) = app.try_state::<AppState>() {
+                                let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
+                                let _ = st.db.checkpoint_wal();
                             }
+                        } else {
+                            let app_d = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                if let Some(picker) = app_d.get_webview_window("picker") {
+                                    if !picker.is_visible().unwrap_or(false) {
+                                        let _ = picker.destroy();
+                                    }
+                                }
+                                trim_working_set();
+                            });
                         }
-                        trim_working_set();
                     }
                     WindowEvent::Resized(_) => {
                         let is_min = window.is_minimized().unwrap_or(false);

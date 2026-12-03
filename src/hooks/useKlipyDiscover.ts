@@ -128,6 +128,7 @@ export function useKlipyDiscover({
       setOptimisticStarred((prev) => ({ ...prev, [item.id]: nextDesired }));
 
       const prevQueue = queueRef.current.get(item.id) ?? Promise.resolve();
+      let tracked!: Promise<void>;
       const nextQueue = prevQueue
         .catch(() => {})
         .then(async () => {
@@ -148,7 +149,7 @@ export function useKlipyDiscover({
                 await setFavorite(gifId, false);
               }
             }
-            onSyncCompleteRef.current?.(true);
+            onSyncCompleteRef.current?.(desiredRef.current[item.id] !== false);
           } else if (knownId) {
             await setFavorite(knownId, false);
             setStarredMap((prev) => {
@@ -161,17 +162,19 @@ export function useKlipyDiscover({
           }
         })
         .catch((err) => {
-          delete desiredRef.current[item.id];
-          setOptimisticStarred((prev) => {
-            if (!(item.id in prev)) return prev;
-            const copy = { ...prev };
-            delete copy[item.id];
-            return copy;
-          });
+          if (queueRef.current.get(item.id) === tracked) {
+            delete desiredRef.current[item.id];
+            setOptimisticStarred((prev) => {
+              if (!(item.id in prev)) return prev;
+              const copy = { ...prev };
+              delete copy[item.id];
+              return copy;
+            });
+          }
           onSyncErrorRef.current?.(String(err));
         });
 
-      const tracked = nextQueue.finally(() => {
+      tracked = nextQueue.finally(() => {
         if (queueRef.current.get(item.id) === tracked) {
           queueRef.current.delete(item.id);
           setOptimisticStarred((prev) => {

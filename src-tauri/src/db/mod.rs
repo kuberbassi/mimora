@@ -678,6 +678,12 @@ impl Database {
         tx.commit().map_err(|e| e.to_string())
     }
 
+    pub fn checkpoint_wal(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| e.to_string())
+    }
+
     pub fn delete_gif(&self, gif_id: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM gifs WHERE id = ?1", params![gif_id])

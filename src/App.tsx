@@ -522,6 +522,20 @@ export function App() {
 
   const generalCount = countForVibe("general");
 
+  const pruneConfirmedGeneralId = useCallback((gifId: string) => {
+    setConfirmedGeneralIds((prev) => {
+      if (!prev.has(gifId)) return prev;
+      const next = new Set(prev);
+      next.delete(gifId);
+      try {
+        localStorage.setItem("mimora.triagedGeneralIds", JSON.stringify([...next]));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
+  }, []);
+
   const handleConfirmGeneral = (gifId: string) => {
     setConfirmedGeneralIds((prev) => {
       const next = new Set(prev);
@@ -1067,6 +1081,10 @@ export function App() {
               );
               if (patch.collectionId) {
                 await addToCollection(patch.collectionId, patch.id);
+                listCollections().then(setCollections).catch(() => {});
+              }
+              if (patch.primaryVibe !== "general") {
+                pruneConfirmedGeneralId(patch.id);
               }
               refreshCounts();
             } catch (err) {
@@ -1077,6 +1095,7 @@ export function App() {
           onDelete={async (id) => {
             const snapshot = gifsRef.current;
             setEditingItem(null);
+            pruneConfirmedGeneralId(id);
             setGifs((prev) => prev.filter((g) => g.id !== id));
             setCounts((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
             showToast("Deleted reaction");

@@ -149,11 +149,13 @@ export function PickerWindow() {
   }, [isOpen, klipy.debouncedQuery, scope]);
 
   useEffect(() => {
-    getCurrentWindow()
+    const pickerWin = getCurrentWindow();
+    pickerWin
       .isVisible()
       .then((visible) => {
         if (visible) {
           setIsOpen(true);
+          pickerWin.setFocus().catch(() => {});
           setTimeout(() => inputRef.current?.focus(), 40);
         }
       })
