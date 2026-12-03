@@ -298,7 +298,7 @@ export function PickerWindow() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               scope === "discover"
-                ? "Search KLIPY GIFs (Tab to switch scope)..."
+                ? "Search KLIPY"
                 : "Search reactions, anime, or moods (Tab to switch scope)..."
             }
             className="w-full bg-transparent text-sm text-white placeholder:text-white/40 focus:outline-none"

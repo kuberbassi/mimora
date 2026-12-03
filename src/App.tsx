@@ -525,7 +525,7 @@ export function App() {
 
   return (
     <div className="h-screen w-screen select-none overflow-hidden bg-transparent">
-      <div className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[22px]">
+      <div className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]">
         {/* Ambient Liquid Glass glow layer */}
         <div className="pointer-events-none absolute -top-28 left-1/4 h-72 w-72 rounded-full bg-violet-600/25 blur-[90px]" />
         <div className="pointer-events-none absolute bottom-0 right-1/6 h-80 w-80 rounded-full bg-fuchsia-600/18 blur-[100px]" />

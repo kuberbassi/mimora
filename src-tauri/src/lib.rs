@@ -731,13 +731,7 @@ pub fn run() {
             let settings = db.get_settings().unwrap_or_default();
             let _ = register_shortcut(app.handle(), &settings.shortcut, last_target.clone());
 
-            #[cfg(target_os = "windows")]
-            {
-                if let Some(main_win) = app.get_webview_window("main") {
-                    let _ = window_vibrancy::apply_acrylic(&main_win, Some((10, 6, 26, 165)));
-                }
-                // Picker stays pure transparent WebView2 so only the squircle glass shape renders with zero rectangular HWND box
-            }
+            // Main window and picker both stay pure transparent WebView2 so only the squircle glass shape renders
 
             let open_main = MenuItem::with_id(app, "open_main", "Open Mimora", true, None::<&str>)?;
             let open_picker = MenuItem::with_id(

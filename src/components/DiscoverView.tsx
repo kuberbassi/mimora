@@ -128,7 +128,7 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search KLIPY GIFs or scroll trending..."
+            placeholder="Search KLIPY"
             className="w-full rounded-full liquid-pill py-2 pl-10 pr-4 text-sm text-white placeholder:text-white/40 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
           />
         </div>

@@ -1,28 +1,65 @@
 <div align="center">
-  <img src="src/assets/mimora-squircle.png" width="96" height="96" alt="Mimora Logo" />
+  <br />
+  <img src="src/assets/mimora-squircle.png" width="104" height="104" alt="Mimora" />
   <h1>Mimora</h1>
-  <p>Local-first universal GIF &amp; reaction library for Windows.</p>
+  <p><strong>Local-first Liquid Glass GIF &amp; reaction library for Windows 11.</strong></p>
 
   <p>
-    <img src="https://img.shields.io/badge/Tauri_2-React_+_Rust-7c3aed?style=flat-square" alt="Tauri 2" />
-    <img src="https://img.shields.io/badge/Storage-Local_SQLite-4c1d95?style=flat-square" alt="SQLite" />
-    <img src="https://img.shields.io/badge/Platform-Windows_11-5b21b6?style=flat-square" alt="Windows 11" />
+    <a href="https://github.com/kuberbassi/mimora/releases/latest">
+      <img src="https://img.shields.io/badge/Release-v0.1.0-7c3aed?style=for-the-badge" alt="Release v0.1.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Tauri_2-React_+_Rust-5b21b6?style=for-the-badge" alt="Tauri 2" />
+    <img src="https://img.shields.io/badge/Engine-Local_SQLite-4c1d95?style=for-the-badge" alt="SQLite" />
+    <img src="https://img.shields.io/badge/Platform-Windows_11-2e1065?style=for-the-badge" alt="Windows 11" />
   </p>
 </div>
 
----
+<br />
 
-### Features
+## Overview
 
-- **Zero-AI Logic Engine** - Instant local categorization into Universe (`Anime & Cartoons` / `Live & Memes`) and 8 Reaction Vibes.
-- **Quick Picker (`Ctrl+Shift+G`)** - Floating glass picker over Discord, WhatsApp, or any app.
-- **Native Discord Paste** - Embeds GIFs natively in Discord and drops real `.gif` files elsewhere.
-- **Free Discovery** - Optional KLIPY search with one-click Star to Favourites.
-- **100% Local** - No accounts, no servers, no cloud costs.
+| Capability | Details |
+| :--- | :--- |
+| **Quick Picker** | Floating squircle glass overlay summoned from anywhere via `Ctrl + Shift + G` |
+| **App-Aware Paste** | Pastes native `.gif` URLs in Discord, looping `.mp4` clips in WhatsApp / Telegram, and real `.gif` files elsewhere |
+| **Drag & Drop** | Drag any reaction straight out of the Quick Picker into desktop apps or browser tabs |
+| **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 8 reaction vibes |
+| **Typo-Tolerant Search** | Matches titles, tags, vibes, and fuzzy queries offline in milliseconds |
+| **One-Key Triage** | Sort uncategorized clips rapidly using `1-7` (vibe), `A`/`L` (category), `F` (favourite), and `Enter` (rename) |
+| **URL & Folder Import** | Paste Tenor, KLIPY, Google, or direct media URLs, or import folders with perceptual duplicate detection |
+| **Offline FFmpeg Sidecar** | Optional 1-click local `ffmpeg.exe` install for offline `.mp4` &harr; `.gif` conversion |
+| **KLIPY Discover** | Infinite-scroll GIF discovery with 1-click Star to Favourites (Powered by KLIPY) |
+| **Portable Backup** | Automatic snapshots plus 1-click `.zip` export and restore (library, collections, settings, API key) |
 
-### Run Locally
+<br />
+
+## Quick Controls
+
+| Shortcut | Action |
+| :--- | :--- |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>G</kbd> | Toggle floating Quick Picker |
+| <kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd> | Cycle scopes (`All`, `Local`, `Favs`, `Recent`, `Discover`) |
+| <kbd>Arrow Keys</kbd> | Navigate grid |
+| <kbd>Enter</kbd> | Copy &amp; auto-paste into previous window |
+| <kbd>Esc</kbd> | Clear search or hide Quick Picker |
+
+<br />
+
+## Tech Stack
+
+`Tauri 2` &middot; `React 19` &middot; `TypeScript` &middot; `Tailwind CSS v4` &middot; `Motion` &middot; `Phosphor Icons` &middot; `Rust` &middot; `SQLite (WAL)` &middot; `Win32 Clipboard / Shell`
+
+<br />
+
+## Build From Source
 
 ```bash
 npm install
 npm run tauri dev
+```
+
+Create a Windows production installer:
+
+```bash
+npm run tauri build
 ```
