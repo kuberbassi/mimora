@@ -83,6 +83,32 @@ pub fn local_poster(src: &Path, dest: &Path) -> Result<(), String> {
     thumb.save(dest).map_err(|e| e.to_string())
 }
 
+/// Computes a 64-bit difference hash (dHash) from an image file for perceptual duplicate detection.
+pub fn compute_dhash(path: &Path) -> Option<String> {
+    let img = image::open(path).ok()?;
+    let small = img
+        .resize_exact(9, 8, image::imageops::FilterType::Triangle)
+        .to_luma8();
+    let mut bits: u64 = 0;
+    for y in 0..8 {
+        for x in 0..8 {
+            let left = small.get_pixel(x, y)[0];
+            let right = small.get_pixel(x + 1, y)[0];
+            if left > right {
+                bits |= 1u64 << (y * 8 + x);
+            }
+        }
+    }
+    Some(format!("{bits:016x}"))
+}
+
+pub fn hamming_hex(a: &str, b: &str) -> u32 {
+    match (u64::from_str_radix(a, 16), u64::from_str_radix(b, 16)) {
+        (Ok(x), Ok(y)) => (x ^ y).count_ones(),
+        _ => 64,
+    }
+}
+
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent("Mimora/0.1 (+desktop)")

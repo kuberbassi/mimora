@@ -4,6 +4,35 @@
   :root {
     color-scheme: dark;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+
+    /* Centralized Mimora Liquid Glass Theme Tokens */
+    --mm-shell-bg: linear-gradient(
+      145deg,
+      rgba(22, 15, 44, 0.8) 0%,
+      rgba(12, 9, 25, 0.88) 55%,
+      rgba(8, 6, 18, 0.94) 100%
+    );
+    --mm-surface-bg: linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.1) 0%,
+      rgba(255, 255, 255, 0.035) 60%,
+      rgba(255, 255, 255, 0.06) 100%
+    );
+    --mm-pill-bg: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.085) 0%,
+      rgba(255, 255, 255, 0.035) 100%
+    );
+    --mm-pill-active-bg: linear-gradient(
+      135deg,
+      rgba(216, 180, 254, 0.36) 0%,
+      rgba(139, 92, 246, 0.36) 55%,
+      rgba(109, 40, 217, 0.42) 100%
+    );
+    --mm-popover-bg: rgba(18, 13, 36, 0.92);
+    --mm-border-subtle: rgba(255, 255, 255, 0.09);
+    --mm-border-specular: rgba(255, 255, 255, 0.22);
+    --mm-accent-border: rgba(233, 213, 255, 0.36);
   }
 
   html,
@@ -17,34 +46,33 @@
   }
 }
 
-/* Apple Liquid Glass Materials (GPU-friendly layering, zero shadow clipping) */
 .liquid-shell {
   position: relative;
-  background: linear-gradient(
-    145deg,
-    rgba(22, 15, 44, 0.78) 0%,
-    rgba(12, 9, 25, 0.86) 55%,
-    rgba(8, 6, 18, 0.92) 100%
-  );
+  background: var(--mm-shell-bg);
   backdrop-filter: blur(42px) saturate(210%);
   -webkit-backdrop-filter: blur(42px) saturate(210%);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 0 var(--mm-border-specular),
+    inset 0 0 0 1px var(--mm-border-subtle),
     0 20px 50px rgba(0, 0, 0, 0.55);
 }
 
 .liquid-surface {
-  background: linear-gradient(
-    165deg,
-    rgba(255, 255, 255, 0.1) 0%,
-    rgba(255, 255, 255, 0.035) 60%,
-    rgba(255, 255, 255, 0.06) 100%
-  );
+  background: var(--mm-surface-bg);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
     inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    inset 0 0 0 1px var(--mm-border-subtle);
+}
+
+.liquid-popover {
+  background: var(--mm-popover-bg);
+  backdrop-filter: blur(32px) saturate(210%);
+  -webkit-backdrop-filter: blur(32px) saturate(210%);
+  box-shadow:
+    inset 0 1px 0 0 var(--mm-border-specular),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 18px 44px rgba(0, 0, 0, 0.65);
 }
 
 .liquid-bar {
@@ -55,30 +83,20 @@
 }
 
 .liquid-pill {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.085) 0%,
-    rgba(255, 255, 255, 0.035) 100%
-  );
+  background: var(--mm-pill-bg);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
     inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 .liquid-pill-active {
-  background: linear-gradient(
-    135deg,
-    rgba(216, 180, 254, 0.36) 0%,
-    rgba(139, 92, 246, 0.36) 55%,
-    rgba(109, 40, 217, 0.42) 100%
-  );
+  background: var(--mm-pill-active-bg);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.42),
     inset 0 -1px 0 0 rgba(167, 139, 250, 0.22),
-    inset 0 0 0 1px rgba(233, 213, 255, 0.36);
+    inset 0 0 0 1px var(--mm-accent-border);
 }
 
-/* 120Hz hardware-accelerated grid tiles (no per-card backdrop-filter compositor bottleneck) */
 .liquid-card {
   contain: layout paint style;
   background: linear-gradient(
@@ -104,7 +122,6 @@
     0 10px 24px rgba(0, 0, 0, 0.38);
 }
 
-/* Smooth macOS scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Heart, LinkSimple, PencilSimple } from "@phosphor-icons/react";
+import { Check, Copy, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { mediaUrl } from "../api";
 import type { GifItem } from "../types";
@@ -15,6 +15,7 @@ interface MediaTileProps {
   onCopyLink?: (item: GifItem) => void;
   onToggleFavorite?: (item: GifItem) => void;
   onEdit?: (item: GifItem) => void;
+  onRemoveFromCollection?: (item: GifItem) => void;
 }
 
 export function MediaTile({
@@ -26,6 +27,7 @@ export function MediaTile({
   onCopyLink,
   onToggleFavorite,
   onEdit,
+  onRemoveFromCollection,
 }: MediaTileProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -68,6 +70,18 @@ export function MediaTile({
       setVideoReady(false);
     }
   }, [shouldAnimate]);
+
+  // Release WebView2 media decoder buffers immediately when unmounting
+  useEffect(() => {
+    return () => {
+      const vid = videoRef.current;
+      if (vid) {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      }
+    };
+  }, []);
 
   const handleClick = () => {
     setCopied(true);
@@ -160,6 +174,21 @@ export function MediaTile({
               className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-violet-200 hover:text-white hover:bg-violet-600/80 border border-white/15"
             >
               <LinkSimple size={13} weight="bold" />
+            </motion.button>
+          )}
+          {onRemoveFromCollection && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.12 }}
+              whileTap={{ scale: 0.88 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemoveFromCollection(item);
+              }}
+              aria-label="Remove from pack"
+              className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-amber-200 hover:text-white hover:bg-rose-500/80 border border-white/15"
+            >
+              <MinusCircle size={13} weight="bold" />
             </motion.button>
           )}
           {onEdit && (

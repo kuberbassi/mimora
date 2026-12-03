@@ -1,0 +1,484 @@
+use crate::db::{AppSettings, Database};
+use chrono::Utc;
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupGifRow {
+    pub id: String,
+    pub title: String,
+    pub filename: String,
+    pub local_path: String,
+    pub archived_rel_path: Option<String>,
+    pub mime_type: String,
+    pub file_size: i64,
+    pub content_hash: String,
+    pub phash: Option<String>,
+    pub universe: String,
+    pub primary_vibe: String,
+    pub use_count: i64,
+    pub last_used_at: Option<String>,
+    pub created_at: String,
+    pub source_type: String,
+    pub source_provider: Option<String>,
+    pub source_url: Option<String>,
+    pub source_id: Option<String>,
+    pub share_url: Option<String>,
+    pub is_favorite: bool,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupCollectionRow {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub created_at: String,
+    pub gif_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupManifest {
+    pub version: u32,
+    pub exported_at: String,
+    pub settings: AppSettings,
+    pub gifs: Vec<BackupGifRow>,
+    pub collections: Vec<BackupCollectionRow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupInfo {
+    pub auto_backup_path: String,
+    pub last_auto_backup: Option<String>,
+    pub total_gifs: i64,
+    pub has_api_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreSummary {
+    pub gifs_restored: usize,
+    pub collections_restored: usize,
+    pub api_key_restored: bool,
+}
+
+pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<BackupManifest, String> {
+    let settings = db.get_settings()?;
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+
+    let mut gif_stmt = conn
+        .prepare(
+            "SELECT g.id, g.title, g.filename, g.local_path, g.mime_type, g.file_size,
+                    g.content_hash, g.phash, g.universe, g.primary_vibe, g.use_count,
+                    g.last_used_at, g.created_at, g.source_type, g.source_provider,
+                    g.source_url, g.source_id, g.share_url,
+                    CASE WHEN f.gif_id IS NOT NULL THEN 1 ELSE 0 END
+             FROM gifs g LEFT JOIN favorites f ON f.gif_id = g.id",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let mut tag_stmt = conn
+        .prepare(
+            "SELECT t.name FROM tags t
+             INNER JOIN gif_tags gt ON gt.tag_id = t.id
+             WHERE gt.gif_id = ?1",
+        )
+        .map_err(|e| e.to_string())?;
+
+    let mut used_rel = HashSet::new();
+    let rows = gif_stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, Option<String>>(7)?,
+                r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?,
+                r.get::<_, i64>(10)?,
+                r.get::<_, Option<String>>(11)?,
+                r.get::<_, String>(12)?,
+                r.get::<_, String>(13)?,
+                r.get::<_, Option<String>>(14)?,
+                r.get::<_, Option<String>>(15)?,
+                r.get::<_, Option<String>>(16)?,
+                r.get::<_, Option<String>>(17)?,
+                r.get::<_, i64>(18)? == 1,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut gifs = Vec::new();
+    for row in rows.flatten() {
+        let id = row.0.clone();
+        let tags: Vec<String> = tag_stmt
+            .query_map(params![id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(|t| t.ok())
+            .collect();
+
+        let archived_rel_path = if include_archive_paths && Path::new(&row.3).is_file() {
+            let clean_name = row.2.replace(['/', '\\', ':'], "_");
+            let mut rel = format!("media/{}_{}", &id[..8.min(id.len())], clean_name);
+            while !used_rel.insert(rel.clone()) {
+                rel = format!("media/{}_{}", id, clean_name);
+            }
+            Some(rel)
+        } else {
+            None
+        };
+
+        gifs.push(BackupGifRow {
+            id: row.0,
+            title: row.1,
+            filename: row.2,
+            local_path: row.3,
+            archived_rel_path,
+            mime_type: row.4,
+            file_size: row.5,
+            content_hash: row.6,
+            phash: row.7,
+            universe: row.8,
+            primary_vibe: row.9,
+            use_count: row.10,
+            last_used_at: row.11,
+            created_at: row.12,
+            source_type: row.13,
+            source_provider: row.14,
+            source_url: row.15,
+            source_id: row.16,
+            share_url: row.17,
+            is_favorite: row.18,
+            tags,
+        });
+    }
+
+    let mut col_stmt = conn
+        .prepare("SELECT id, name, description, created_at FROM collections")
+        .map_err(|e| e.to_string())?;
+    let mut item_stmt = conn
+        .prepare("SELECT gif_id FROM collection_items WHERE collection_id = ?1")
+        .map_err(|e| e.to_string())?;
+
+    let col_rows = col_stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut collections = Vec::new();
+    for c in col_rows.flatten() {
+        let gif_ids: Vec<String> = item_stmt
+            .query_map(params![c.0], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(|x| x.ok())
+            .collect();
+        collections.push(BackupCollectionRow {
+            id: c.0,
+            name: c.1,
+            description: c.2,
+            created_at: c.3,
+            gif_ids,
+        });
+    }
+
+    Ok(BackupManifest {
+        version: 1,
+        exported_at: Utc::now().to_rfc3339(),
+        settings,
+        gifs,
+        collections,
+    })
+}
+
+pub fn auto_backup_path(app_data_dir: &Path) -> PathBuf {
+    app_data_dir.join("backups").join("mimora-auto-backup.json")
+}
+
+pub fn write_auto_backup(db: &Database, app_data_dir: &Path) -> Result<String, String> {
+    let manifest = build_manifest(db, false)?;
+    let dest = auto_backup_path(app_data_dir);
+    if let Some(p) = dest.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    let tmp = dest.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    Ok(manifest.exported_at)
+}
+
+pub fn get_backup_info(db: &Database, app_data_dir: &Path) -> Result<BackupInfo, String> {
+    let path = auto_backup_path(app_data_dir);
+    let last_auto_backup = fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339());
+    let settings = db.get_settings().unwrap_or_default();
+    let total_gifs = db.total_count().unwrap_or(0);
+    Ok(BackupInfo {
+        auto_backup_path: path.to_string_lossy().to_string(),
+        last_auto_backup,
+        total_gifs,
+        has_api_key: !settings.klipy_api_key.trim().is_empty(),
+    })
+}
+
+pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String> {
+    let manifest = build_manifest(db, true)?;
+    if let Some(p) = dest_zip.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let file = File::create(dest_zip).map_err(|e| e.to_string())?;
+    let mut zip = ZipWriter::new(file);
+    let json_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    // Media files are already compressed, so store them directly for blazing fast exports
+    let media_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+
+    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    zip.start_file("manifest.json", json_opts)
+        .map_err(|e| e.to_string())?;
+    zip.write_all(manifest_json.as_bytes())
+        .map_err(|e| e.to_string())?;
+
+    let mut bundled = 0usize;
+    for g in &manifest.gifs {
+        if let Some(rel) = &g.archived_rel_path {
+            if let Ok(bytes) = fs::read(&g.local_path) {
+                if zip.start_file(rel, media_opts).is_ok() && zip.write_all(&bytes).is_ok() {
+                    bundled += 1;
+                }
+            }
+        }
+    }
+
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(bundled)
+}
+
+pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummary, String> {
+    let ext = backup_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .unwrap_or_default();
+
+    let manifest: BackupManifest = if ext == "zip" {
+        let file = File::open(backup_path).map_err(|e| e.to_string())?;
+        let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+        let manifest_str = {
+            let mut mf = archive
+                .by_name("manifest.json")
+                .map_err(|_| "Invalid backup archive: missing manifest.json".to_string())?;
+            let mut buf = String::new();
+            mf.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+            buf
+        };
+        let mut parsed: BackupManifest =
+            serde_json::from_str(&manifest_str).map_err(|e| e.to_string())?;
+
+        // Extract missing local files into media_dir/restored/
+        let restored_dir = db.media_dir.join("restored");
+        fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
+
+        for g in &mut parsed.gifs {
+            if !Path::new(&g.local_path).is_file() {
+                if let Some(rel) = &g.archived_rel_path {
+                    if let Ok(mut entry) = archive.by_name(rel) {
+                        let out_name = Path::new(rel)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(&g.filename);
+                        let dest = restored_dir.join(out_name);
+                        if let Ok(mut out_f) = File::create(&dest) {
+                            let _ = std::io::copy(&mut entry, &mut out_f);
+                            g.local_path = dest.to_string_lossy().to_string();
+                        }
+                    }
+                }
+            }
+        }
+        parsed
+    } else {
+        let raw = fs::read_to_string(backup_path).map_err(|e| e.to_string())?;
+        serde_json::from_str(&raw).map_err(|e| e.to_string())?
+    };
+
+    // Restore settings (including KLIPY API key!)
+    db.save_settings(&manifest.settings)?;
+    let api_key_restored = !manifest.settings.klipy_api_key.trim().is_empty();
+
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+
+    let mut gifs_restored = 0usize;
+    for g in &manifest.gifs {
+        let inserted = tx
+            .execute(
+                "INSERT OR REPLACE INTO gifs (
+                    id, title, filename, local_path, mime_type, file_size, content_hash, phash,
+                    universe, primary_vibe, use_count, last_used_at, created_at, source_type,
+                    source_provider, source_url, source_id, share_url, media_state
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 0)",
+                params![
+                    g.id,
+                    g.title,
+                    g.filename,
+                    g.local_path,
+                    g.mime_type,
+                    g.file_size,
+                    g.content_hash,
+                    g.phash,
+                    g.universe,
+                    g.primary_vibe,
+                    g.use_count,
+                    g.last_used_at,
+                    g.created_at,
+                    g.source_type,
+                    g.source_provider,
+                    g.source_url,
+                    g.source_id,
+                    g.share_url,
+                ],
+            )
+            .is_ok();
+        if inserted {
+            gifs_restored += 1;
+        }
+        if g.is_favorite {
+            let _ = tx.execute(
+                "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+                params![g.id, Utc::now().to_rfc3339()],
+            );
+        }
+        for t in &g.tags {
+            let clean = t.trim().to_lowercase();
+            if !clean.is_empty() {
+                let _ = tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![clean]);
+                let _ = tx.execute(
+                    "INSERT OR IGNORE INTO gif_tags (gif_id, tag_id) SELECT ?1, id FROM tags WHERE name = ?2",
+                    params![g.id, clean],
+                );
+            }
+        }
+    }
+
+    let mut collections_restored = 0usize;
+    for c in &manifest.collections {
+        if tx
+            .execute(
+                "INSERT OR IGNORE INTO collections (id, name, description, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![c.id, c.name, c.description, c.created_at],
+            )
+            .is_ok()
+        {
+            collections_restored += 1;
+        }
+        for gid in &c.gif_ids {
+            let _ = tx.execute(
+                "INSERT OR IGNORE INTO collection_items (collection_id, gif_id, added_at) VALUES (?1, ?2, ?3)",
+                params![c.id, gid, Utc::now().to_rfc3339()],
+            );
+        }
+    }
+
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(RestoreSummary {
+        gifs_restored,
+        collections_restored,
+        api_key_restored,
+    })
+}
+
+pub fn factory_reset(db: &Database) -> Result<(), String> {
+    {
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "
+            DELETE FROM collection_items;
+            DELETE FROM collections;
+            DELETE FROM gif_tags;
+            DELETE FROM tags;
+            DELETE FROM favorites;
+            DELETE FROM gifs;
+            DELETE FROM settings;
+            INSERT INTO settings (key, value) VALUES ('logic_version', '4');
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    for sub in ["posters", "previews", "gifs", "mp4s", "library", "restored", "_tmp"] {
+        let dir = db.media_dir.join(sub);
+        if dir.exists() {
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn backup_reset_restore_roundtrip() {
+        let tmp = env::temp_dir().join(format!("mimora_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+
+        let mut settings = AppSettings::default();
+        settings.klipy_api_key = "test-klipy-secret-123".into();
+        settings.close_to_tray = true;
+        db.save_settings(&settings).unwrap();
+
+        let sample_gif = tmp.join("happy-cat-dance.gif");
+        fs::write(&sample_gif, b"GIF89a_dummy_bytes").unwrap();
+        let (gif_id, inserted) = db
+            .import_single_file(&sample_gif, true, None, None, None, &[])
+            .unwrap();
+        assert!(inserted);
+        db.set_favorite(&gif_id, true).unwrap();
+        let col = db.create_collection("Fav Cats", "").unwrap();
+        db.add_to_collection(&col.id, &gif_id).unwrap();
+
+        let zip_path = tmp.join("backup.zip");
+        let bundled = export_zip_backup(&db, &zip_path).unwrap();
+        assert_eq!(bundled, 1);
+
+        factory_reset(&db).unwrap();
+        assert_eq!(db.total_count().unwrap(), 0);
+        assert_eq!(db.get_settings().unwrap().klipy_api_key, "");
+
+        let summary = restore_backup(&db, &zip_path).unwrap();
+        assert_eq!(summary.gifs_restored, 1);
+        assert_eq!(summary.collections_restored, 1);
+        assert!(summary.api_key_restored);
+        assert_eq!(db.get_settings().unwrap().klipy_api_key, "test-klipy-secret-123");
+        assert_eq!(db.total_count().unwrap(), 1);
+        assert!(db.get_gif(&gif_id).unwrap().is_favorite);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

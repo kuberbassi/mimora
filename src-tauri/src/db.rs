@@ -1,5 +1,5 @@
 use crate::logic_engine::{classify_and_tag, suggest_correction, PreparedQuery};
-use crate::media::TenorRef;
+use crate::media::{compute_dhash, hamming_hex, TenorRef};
 use chrono::Utc;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -85,7 +85,8 @@ pub struct ImportSummary {
 pub struct AppSettings {
     pub shortcut: String,
     pub auto_paste: bool,
-    /// "smart" | "link" | "file"
+    pub close_to_tray: bool,
+    /// "smart" | "link" | "file" | "mp4"
     pub paste_mode: String,
     pub klipy_api_key: String,
     pub always_animate_grid: bool,
@@ -96,6 +97,7 @@ impl Default for AppSettings {
         Self {
             shortcut: "CommandOrControl+Shift+G".to_string(),
             auto_paste: true,
+            close_to_tray: true,
             paste_mode: "smart".to_string(),
             klipy_api_key: String::new(),
             always_animate_grid: false,
@@ -181,6 +183,8 @@ impl Database {
             PRAGMA synchronous = NORMAL;
             PRAGMA foreign_keys = ON;
             PRAGMA temp_store = MEMORY;
+            PRAGMA cache_size = -16000;
+            PRAGMA mmap_size = 67108864;
 
             CREATE TABLE IF NOT EXISTS gifs (
                 id TEXT PRIMARY KEY,
@@ -245,6 +249,7 @@ impl Database {
             ("preview_path", "TEXT"),
             ("gif_path", "TEXT"),
             ("mp4_path", "TEXT"),
+            ("phash", "TEXT"),
             ("media_state", "INTEGER NOT NULL DEFAULT 0"),
         ] {
             add_column_if_missing(&conn, "gifs", col, ddl)?;
@@ -352,6 +357,7 @@ impl Database {
             match k.as_str() {
                 "shortcut" => s.shortcut = v,
                 "auto_paste" => s.auto_paste = v == "true",
+                "close_to_tray" => s.close_to_tray = v == "true",
                 "paste_mode" => s.paste_mode = v,
                 "klipy_api_key" => s.klipy_api_key = v,
                 "always_animate_grid" => s.always_animate_grid = v == "true",
@@ -366,6 +372,7 @@ impl Database {
         let pairs = [
             ("shortcut", s.shortcut.clone()),
             ("auto_paste", s.auto_paste.to_string()),
+            ("close_to_tray", s.close_to_tray.to_string()),
             ("paste_mode", s.paste_mode.clone()),
             ("klipy_api_key", s.klipy_api_key.clone()),
             ("always_animate_grid", s.always_animate_grid.to_string()),
@@ -439,6 +446,37 @@ impl Database {
             return Ok((eid, false));
         }
 
+        // Check source URL / share URL match
+        if let Some(url) = source_url.filter(|u| !u.is_empty()) {
+            let url_match: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1",
+                    params![url],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(eid) = url_match {
+                return Ok((eid, false));
+            }
+        }
+
+        // Check perceptual dHash match across existing posters / local GIFs
+        let phash = compute_dhash(src_path);
+        if let Some(ref ph) = phash {
+            let mut ph_stmt = conn
+                .prepare_cached("SELECT id, phash FROM gifs WHERE phash IS NOT NULL")
+                .map_err(|e| e.to_string())?;
+            let mut rows = ph_stmt.query([]).map_err(|e| e.to_string())?;
+            while let Ok(Some(r)) = rows.next() {
+                let eid: String = r.get(0).unwrap_or_default();
+                let other_ph: String = r.get(1).unwrap_or_default();
+                if hamming_hex(ph, &other_ph) <= 4 {
+                    return Ok((eid, false));
+                }
+            }
+        }
+
         let filename = src_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -472,10 +510,10 @@ impl Database {
 
         conn.execute(
             "INSERT INTO gifs (
-                id, title, filename, local_path, mime_type, file_size, content_hash, universe,
+                id, title, filename, local_path, mime_type, file_size, content_hash, phash, universe,
                 primary_vibe, created_at, source_type, source_provider, source_url, source_id,
                 share_url, media_state
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 0)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0)",
             params![
                 id,
                 classified.clean_title,
@@ -484,10 +522,11 @@ impl Database {
                 mime_for(&ext),
                 bytes.len() as i64,
                 content_hash,
+                phash,
                 classified.universe,
                 classified.primary_vibe,
                 now,
-                if source_provider.is_some() { "provider" } else { "local" },
+                if source_provider == Some("klipy") { "provider" } else { "local" },
                 source_provider,
                 source_url,
                 tenor.as_ref().map(|t| t.id.clone()),
@@ -662,16 +701,33 @@ impl Database {
         gif_id: &str,
         poster: Option<&str>,
         preview: Option<&str>,
+        phash: Option<&str>,
         state: i64,
     ) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE gifs SET poster_path = COALESCE(?1, poster_path),
-                preview_path = COALESCE(?2, preview_path), media_state = ?3 WHERE id = ?4",
-            params![poster, preview, state, gif_id],
+                preview_path = COALESCE(?2, preview_path),
+                phash = COALESCE(?3, phash),
+                media_state = ?4 WHERE id = ?5",
+            params![poster, preview, phash, state, gif_id],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn match_owned_urls(&self, urls: &[String]) -> Result<HashMap<String, String>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut out = HashMap::new();
+        let mut stmt = conn
+            .prepare_cached("SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1")
+            .map_err(|e| e.to_string())?;
+        for u in urls {
+            if let Ok(Some(id)) = stmt.query_row(params![u], |r| r.get::<_, String>(0)).optional() {
+                out.insert(u.clone(), id);
+            }
+        }
+        Ok(out)
     }
 
     pub fn set_gif_path(&self, gif_id: &str, path: &str) -> Result<(), String> {

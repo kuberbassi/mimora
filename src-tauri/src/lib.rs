@@ -1,25 +1,29 @@
+mod backup;
 mod clipboard_win;
 mod db;
 mod logic_engine;
 mod media;
 mod providers;
 
+use backup::{BackupInfo, RestoreSummary};
 use clipboard_win::ForegroundTarget;
 use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob, SearchResponse};
 use media::TenorRef;
 use providers::{ExternalGifResult, ExternalSearchResponse};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, State,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Notify;
 
 pub struct AppState {
     pub db: Arc<Database>,
+    pub app_data_dir: PathBuf,
     pub media_notify: Arc<Notify>,
     pub last_target: Arc<Mutex<ForegroundTarget>>,
     pub http: reqwest::Client,
@@ -60,7 +64,9 @@ fn get_category_counts(
 
 #[tauri::command]
 fn toggle_favorite(state: State<'_, AppState>, gif_id: String) -> Result<bool, String> {
-    state.db.toggle_favorite(&gif_id)
+    let res = state.db.toggle_favorite(&gif_id)?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    Ok(res)
 }
 
 #[tauri::command]
@@ -74,12 +80,16 @@ fn update_gif_metadata(
 ) -> Result<(), String> {
     state
         .db
-        .update_gif_metadata(&gif_id, &title, &universe, &primary_vibe, &tags)
+        .update_gif_metadata(&gif_id, &title, &universe, &primary_vibe, &tags)?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    Ok(())
 }
 
 #[tauri::command]
 fn delete_gif(state: State<'_, AppState>, gif_id: String) -> Result<(), String> {
-    state.db.delete_gif(&gif_id)
+    state.db.delete_gif(&gif_id)?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    Ok(())
 }
 
 #[tauri::command]
@@ -92,6 +102,7 @@ fn import_folder(
         .db
         .import_folder(&PathBuf::from(folder_path), copy_to_library.unwrap_or(false))?;
     state.media_notify.notify_one();
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
     Ok(summary)
 }
 
@@ -113,6 +124,7 @@ fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Result<I
         }
     }
     state.media_notify.notify_one();
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
     Ok(summary)
 }
 
@@ -301,7 +313,56 @@ fn save_settings(
     settings: AppSettings,
 ) -> Result<(), String> {
     state.db.save_settings(&settings)?;
-    let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+    register_shortcut(&app, &settings.shortcut, state.last_target.clone())?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    Ok(())
+}
+
+#[tauri::command]
+async fn test_klipy_key(api_key: String) -> Result<bool, String> {
+    let res = providers::search_klipy(&api_key, "", 1, 1).await?;
+    Ok(!res.results.is_empty())
+}
+
+#[tauri::command]
+fn match_owned_urls(
+    state: State<'_, AppState>,
+    urls: Vec<String>,
+) -> Result<HashMap<String, String>, String> {
+    state.db.match_owned_urls(&urls)
+}
+
+#[tauri::command]
+fn get_backup_info(state: State<'_, AppState>) -> Result<BackupInfo, String> {
+    backup::get_backup_info(&state.db, &state.app_data_dir)
+}
+
+#[tauri::command]
+fn export_backup(state: State<'_, AppState>, dest_path: String) -> Result<usize, String> {
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    backup::export_zip_backup(&state.db, Path::new(&dest_path))
+}
+
+#[tauri::command]
+fn restore_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    src_path: String,
+) -> Result<RestoreSummary, String> {
+    let summary = backup::restore_backup(&state.db, Path::new(&src_path))?;
+    if let Ok(settings) = state.db.get_settings() {
+        let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+    }
+    state.media_notify.notify_one();
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    Ok(summary)
+}
+
+#[tauri::command]
+fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    backup::factory_reset(&state.db)?;
+    let defaults = AppSettings::default();
+    let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
     Ok(())
 }
 
@@ -397,7 +458,10 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
     }
 
     let state = if poster_out.is_some() { 1 } else { 2 };
-    let _ = db.set_media(&job.id, poster_out.as_deref(), None, state);
+    let phash = poster_out
+        .as_deref()
+        .and_then(|p| media::compute_dhash(Path::new(p)));
+    let _ = db.set_media(&job.id, poster_out.as_deref(), None, phash.as_deref(), state);
 }
 
 fn spawn_media_worker(
@@ -479,38 +543,84 @@ pub fn run() {
             }
 
             let open_main = MenuItem::with_id(app, "open_main", "Open Mimora", true, None::<&str>)?;
-            let open_picker =
-                MenuItem::with_id(app, "open_picker", "Quick Picker (Ctrl+Shift+G)", true, None::<&str>)?;
+            let open_picker = MenuItem::with_id(
+                app,
+                "open_picker",
+                format!("Quick Picker ({})", settings.shortcut.replace("CommandOrControl", "Ctrl")),
+                true,
+                None::<&str>,
+            )?;
+            let sep = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Mimora", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_main, &open_picker, &quit])?;
+            let menu = Menu::with_items(app, &[&open_main, &open_picker, &sep, &quit])?;
 
             if let Some(icon) = app.default_window_icon().cloned() {
                 let target_c = last_target.clone();
                 let _ = TrayIconBuilder::new()
                     .icon(icon)
                     .menu(&menu)
+                    .show_menu_on_left_click(false)
                     .tooltip("Mimora | Universal GIF Library")
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            if let Some(w) = tray.app_handle().get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.unminimize();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    })
                     .on_menu_event(move |app, event| match event.id.as_ref() {
                         "open_main" => {
                             if let Some(w) = app.get_webview_window("main") {
                                 let _ = w.show();
+                                let _ = w.unminimize();
                                 let _ = w.set_focus();
                             }
                         }
                         "open_picker" => toggle_picker_window(app, &target_c),
-                        "quit" => app.exit(0),
+                        "quit" => {
+                            if let Some(st) = app.try_state::<AppState>() {
+                                let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
+                            }
+                            app.exit(0);
+                        }
                         _ => {}
                     })
                     .build(app);
             }
 
+            let _ = backup::write_auto_backup(&db, &data_dir);
+
             app.manage(AppState {
                 db,
+                app_data_dir: data_dir,
                 media_notify,
                 last_target,
                 http,
             });
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let close_to_tray = window
+                        .app_handle()
+                        .try_state::<AppState>()
+                        .and_then(|s| s.db.get_settings().ok())
+                        .map(|s| s.close_to_tray)
+                        .unwrap_or(true);
+                    if close_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             search_gifs,
@@ -531,6 +641,12 @@ pub fn run() {
             delete_collection,
             get_settings,
             save_settings,
+            test_klipy_key,
+            match_owned_urls,
+            get_backup_info,
+            export_backup,
+            restore_backup,
+            factory_reset,
             search_klipy_gifs,
             star_klipy_gif,
         ])

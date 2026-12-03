@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import {
+  ArrowCounterClockwise,
   Clock,
+  CloudArrowDown,
+  CloudArrowUp,
+  Eye,
+  EyeSlash,
   FilmStrip,
   FolderPlus,
   GearSix,
@@ -16,10 +21,12 @@ import {
   Minus,
   PencilSimple,
   Plus,
+  ShieldCheck,
   SquaresFour,
   Stack,
   Trash,
   VideoCamera,
+  WarningCircle,
   X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
@@ -29,24 +36,32 @@ import {
   createCollection,
   deleteCollection,
   deleteGif,
+  exportBackup,
+  factoryReset,
+  getBackupInfo,
   getCategoryCounts,
   getSettings,
   importFolder,
   listCollections,
+  removeFromCollection,
   renameCollection,
+  restoreBackup,
   saveSettings,
   searchGifs,
   showPicker,
+  testKlipyKey,
   toggleFavorite,
   updateGifMetadata,
 } from "./api";
 import mimoraLogo from "./assets/mimora-squircle.png";
 import { DiscoverView } from "./components/DiscoverView";
+import { LiquidSelect } from "./components/LiquidSelect";
 import { LiquidToggle } from "./components/LiquidToggle";
 import { MediaTile } from "./components/MediaTile";
 import { VibeIcon } from "./components/VibeIcon";
 import type {
   AppSettings,
+  BackupInfo,
   CategoryCounts,
   Collection,
   GifItem,
@@ -67,6 +82,29 @@ type NavSection =
 
 const PAGE_SIZE = 40;
 
+const PASTE_MODE_OPTIONS = [
+  {
+    value: "smart" as PasteMode,
+    label: "Smart (Recommended)",
+    description: "GIF link in Discord, MP4 loop in WhatsApp/Telegram, .gif file elsewhere",
+  },
+  {
+    value: "link" as PasteMode,
+    label: "Always Native GIF Link",
+    description: "Pastes the direct .gif URL when available",
+  },
+  {
+    value: "mp4" as PasteMode,
+    label: "Always MP4 Loop",
+    description: "Best for WhatsApp and Telegram animated playback",
+  },
+  {
+    value: "file" as PasteMode,
+    label: "Always .gif File",
+    description: "Copies an actual .gif file to clipboard",
+  },
+];
+
 export function App() {
   const [section, setSection] = useState<NavSection>("all");
   const [selectedUniverse, setSelectedUniverse] = useState<UniverseId>("all");
@@ -86,10 +124,16 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings>({
     shortcut: "CommandOrControl+Shift+G",
     autoPaste: true,
+    closeToTray: true,
     pasteMode: "smart",
     klipyApiKey: "",
     alwaysAnimateGrid: false,
   });
+  const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
   const [editingItem, setEditingItem] = useState<GifItem | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editUniverse, setEditUniverse] = useState("live_meme");
@@ -110,7 +154,11 @@ export function App() {
 
   const showToast = (msg: string) => {
     setStatusBanner(msg);
-    setTimeout(() => setStatusBanner(null), 2800);
+    setTimeout(() => setStatusBanner(null), 3000);
+  };
+
+  const refreshBackupInfo = () => {
+    getBackupInfo().then(setBackupInfo).catch(() => {});
   };
 
   const refreshLibrary = async (resetPage = true) => {
@@ -158,10 +206,12 @@ export function App() {
 
   useEffect(() => {
     getSettings().then(setSettings).catch(console.error);
+    refreshBackupInfo();
   }, []);
 
   useEffect(() => {
     refreshLibrary(true);
+    if (section === "settings") refreshBackupInfo();
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
   useEffect(() => {
@@ -173,7 +223,6 @@ export function App() {
     };
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
-  // Press '/' anywhere outside an input to jump to search
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -209,6 +258,7 @@ export function App() {
         `Imported ${res.imported} items (${res.duplicates} duplicates skipped)`
       );
       refreshLibrary(true);
+      refreshBackupInfo();
     }
   };
 
@@ -286,8 +336,83 @@ export function App() {
   };
 
   const handleSaveSettings = async () => {
-    await saveSettings(settings);
-    showToast("Settings saved");
+    try {
+      await saveSettings(settings);
+      refreshBackupInfo();
+      showToast("Settings saved and auto-backed up");
+    } catch (err) {
+      showToast(String(err));
+    }
+  };
+
+  const handleTestKlipyKey = async () => {
+    if (!settings.klipyApiKey.trim()) {
+      showToast("Enter your KLIPY API key first");
+      return;
+    }
+    setTestingKey(true);
+    try {
+      const ok = await testKlipyKey(settings.klipyApiKey);
+      showToast(ok ? "KLIPY key verified and working" : "Key responded with no results");
+    } catch (e) {
+      showToast(`KLIPY check failed: ${String(e)}`);
+    } finally {
+      setTestingKey(false);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const dest = await save({
+        defaultPath: `mimora-backup-${dateStr}.zip`,
+        filters: [{ name: "Mimora Backup", extensions: ["zip"] }],
+      });
+      if (!dest) return;
+      showToast("Creating portable backup...");
+      const count = await exportBackup(dest);
+      refreshBackupInfo();
+      showToast(`Exported full backup (${count} media files + settings)`);
+    } catch (e) {
+      showToast(`Export failed: ${String(e)}`);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    try {
+      const src = await open({
+        multiple: false,
+        filters: [{ name: "Mimora Backup", extensions: ["zip", "json"] }],
+      });
+      if (typeof src !== "string") return;
+      const summary = await restoreBackup(src);
+      const updatedSettings = await getSettings();
+      setSettings(updatedSettings);
+      refreshBackupInfo();
+      await refreshLibrary(true);
+      showToast(
+        `Restored ${summary.gifsRestored} GIFs, ${summary.collectionsRestored} packs${
+          summary.apiKeyRestored ? ", and KLIPY API key" : ""
+        }`
+      );
+    } catch (e) {
+      showToast(`Restore failed: ${String(e)}`);
+    }
+  };
+
+  const handleFactoryReset = async () => {
+    try {
+      await factoryReset();
+      const fresh = await getSettings();
+      setSettings(fresh);
+      setSelectedCollectionId(null);
+      setConfirmResetOpen(false);
+      refreshBackupInfo();
+      await refreshLibrary(true);
+      showToast("Factory reset complete. You can restore a backup anytime.");
+    } catch (e) {
+      showToast(`Reset failed: ${String(e)}`);
+    }
   };
 
   const countForVibe = (id: string) =>
@@ -455,7 +580,7 @@ export function App() {
               <p className="mt-1.5 leading-relaxed text-white/55">
                 Press{" "}
                 <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/90 border border-white/10">
-                  Ctrl+Shift+G
+                  {settings.shortcut.replace("CommandOrControl", "Ctrl")}
                 </kbd>{" "}
                 in Discord, WhatsApp, or any app.
               </p>
@@ -551,7 +676,6 @@ export function App() {
               </div>
             )}
 
-            {/* Collections Toolbar */}
             {section === "collections" && (
               <div className="mb-3.5 flex flex-wrap items-center gap-2 shrink-0">
                 {collections.map((c) => {
@@ -622,8 +746,8 @@ export function App() {
                   />
                   <motion.button
                     type="button"
-                    whileHover={{ scale: 1.08 }}
-                    whileTap={{ scale: 0.92 }}
+                    whileHover={{ scale: 1.06 }}
+                    whileTap={{ scale: 0.94 }}
                     onClick={handleCreateCollection}
                     className="flex items-center gap-1 rounded-full liquid-pill-active px-3 py-1.5 text-xs font-semibold text-white"
                   >
@@ -634,7 +758,6 @@ export function App() {
               </div>
             )}
 
-            {/* Typo / Search Suggestion Banner */}
             {searchSuggestion && query.trim() && section !== "discover" && section !== "settings" && (
               <div className="mb-2.5 flex items-center gap-2 rounded-2xl liquid-bar px-3.5 py-2 text-xs text-white/70 shrink-0">
                 <span>Did you mean</span>
@@ -653,44 +776,38 @@ export function App() {
                 onStarred={(msg) => {
                   showToast(msg);
                   refreshLibrary(false);
+                  refreshBackupInfo();
                 }}
                 onOpenSettings={() => setSection("settings")}
               />
             ) : section === "settings" ? (
               <div className="flex-1 overflow-y-auto p-1.5">
-                <div className="max-w-xl space-y-4 pb-4">
+                <div className="max-w-2xl space-y-4 pb-6">
+                  {/* Picker & Tray Behaviour */}
                   <div className="liquid-surface rounded-2xl p-5 space-y-4">
-                    <h2 className="text-sm font-semibold text-white">Picker and Behaviour</h2>
+                    <h2 className="text-sm font-semibold text-white">Picker and Tray Behaviour</h2>
 
-                    <label className="block space-y-1.5 text-xs">
-                      <span className="text-white/70">Global Shortcut</span>
-                      <input
-                        value={settings.shortcut}
-                        onChange={(e) =>
-                          setSettings({ ...settings, shortcut: e.target.value })
-                        }
-                        className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
-                      />
-                    </label>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <label className="block space-y-1.5 text-xs">
+                        <span className="text-white/70">Global Shortcut</span>
+                        <input
+                          value={settings.shortcut}
+                          onChange={(e) =>
+                            setSettings({ ...settings, shortcut: e.target.value })
+                          }
+                          className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs font-medium text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                        />
+                      </label>
 
-                    <label className="block space-y-1.5 text-xs">
-                      <span className="text-white/70">Default Paste Format</span>
-                      <select
-                        value={settings.pasteMode}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            pasteMode: e.target.value as PasteMode,
-                          })
-                        }
-                        className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
-                      >
-                        <option value="smart">Smart (GIF Link in Discord, MP4 Loop in WhatsApp/Telegram, .gif File elsewhere)</option>
-                        <option value="link">Always Native GIF Link (when available)</option>
-                        <option value="mp4">Always MP4 Loop (best for WhatsApp / Telegram)</option>
-                        <option value="file">Always .gif File (uploads real .gif file)</option>
-                      </select>
-                    </label>
+                      <div className="space-y-1.5 text-xs">
+                        <span className="block text-white/70">Default Paste Format</span>
+                        <LiquidSelect
+                          value={settings.pasteMode}
+                          options={PASTE_MODE_OPTIONS}
+                          onChange={(val) => setSettings({ ...settings, pasteMode: val })}
+                        />
+                      </div>
+                    </div>
 
                     <div className="space-y-1 pt-1">
                       <LiquidToggle
@@ -698,6 +815,13 @@ export function App() {
                         onChange={(val) => setSettings({ ...settings, autoPaste: val })}
                         label="Auto-paste after selecting in Quick Picker"
                         description="Restores your previous app and sends Ctrl+V automatically"
+                      />
+
+                      <LiquidToggle
+                        checked={settings.closeToTray}
+                        onChange={(val) => setSettings({ ...settings, closeToTray: val })}
+                        label="Minimize to System Tray on Close"
+                        description="Keeps Quick Picker shortcut active in the background when closing the window"
                       />
 
                       <LiquidToggle
@@ -711,33 +835,114 @@ export function App() {
                     </div>
                   </div>
 
-                  <div className="liquid-surface rounded-2xl p-5 space-y-4">
-                    <h2 className="text-sm font-semibold text-white">
-                      KLIPY Discovery API
-                    </h2>
-                    <label className="block space-y-1.5 text-xs">
-                      <span className="text-white/70">KLIPY API Key (klipy.com)</span>
-                      <input
-                        type="password"
-                        value={settings.klipyApiKey}
-                        onChange={(e) =>
-                          setSettings({ ...settings, klipyApiKey: e.target.value })
-                        }
-                        placeholder="Paste free KLIPY developer key..."
-                        className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
-                      />
-                    </label>
+                  {/* KLIPY API */}
+                  <div className="liquid-surface rounded-2xl p-5 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-semibold text-white">KLIPY Discovery API</h2>
+                      <span className="text-[11px] text-white/45">
+                        Auto-saved in local backup
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showApiKey ? "text" : "password"}
+                          value={settings.klipyApiKey}
+                          onChange={(e) =>
+                            setSettings({ ...settings, klipyApiKey: e.target.value })
+                          }
+                          placeholder="Paste free KLIPY developer key..."
+                          className="w-full rounded-xl liquid-pill py-2 pl-3.5 pr-10 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowApiKey((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/50 hover:text-white"
+                        >
+                          {showApiKey ? <EyeSlash size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.03 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={handleTestKlipyKey}
+                        disabled={testingKey}
+                        className="rounded-xl liquid-pill px-3.5 py-2 text-xs font-medium text-violet-200 hover:bg-white/10 disabled:opacity-50"
+                      >
+                        {testingKey ? "Checking..." : "Test Key"}
+                      </motion.button>
+                    </div>
+
+                    <div className="pt-1">
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={handleSaveSettings}
+                        className="rounded-full liquid-pill-active px-5 py-2 text-xs font-semibold text-white"
+                      >
+                        Save Settings
+                      </motion.button>
+                    </div>
                   </div>
 
-                  <motion.button
-                    type="button"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.97 }}
-                    onClick={handleSaveSettings}
-                    className="rounded-full liquid-pill-active px-5 py-2 text-xs font-semibold text-white"
-                  >
-                    Save Settings
-                  </motion.button>
+                  {/* Automatic Local Backup, Export & Restore, Factory Reset */}
+                  <div className="liquid-surface rounded-2xl p-5 space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ShieldCheck size={18} weight="duotone" className="text-emerald-300" />
+                        <h2 className="text-sm font-semibold text-white">
+                          Backup, Restore and Reset
+                        </h2>
+                      </div>
+                      {backupInfo?.lastAutoBackup && (
+                        <span className="text-[11px] text-white/50">
+                          Auto-backup: {new Date(backupInfo.lastAutoBackup).toLocaleString()}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-white/55">
+                      Mimora automatically keeps a local snapshot of your library, favourites, collections, tags, and KLIPY API key. Export a portable ZIP archive anytime to restore after a factory reset or on another PC.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={handleExportBackup}
+                        className="flex items-center gap-1.5 rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white"
+                      >
+                        <CloudArrowDown size={15} weight="duotone" />
+                        Export Full Backup (.zip)
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={handleRestoreBackup}
+                        className="flex items-center gap-1.5 rounded-full liquid-pill px-4 py-2 text-xs font-semibold text-white/90 hover:bg-white/10"
+                      >
+                        <CloudArrowUp size={15} weight="duotone" />
+                        Restore Backup
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => setConfirmResetOpen(true)}
+                        className="ml-auto flex items-center gap-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/25 px-4 py-2 text-xs font-semibold text-rose-200"
+                      >
+                        <ArrowCounterClockwise size={14} weight="bold" />
+                        Factory Reset
+                      </motion.button>
+                    </div>
+                  </div>
                 </div>
               </div>
             ) : section === "collections" && collections.length === 0 ? (
@@ -787,6 +992,15 @@ export function App() {
                       }}
                       onToggleFavorite={handleToggleFavorite}
                       onEdit={openEditor}
+                      onRemoveFromCollection={
+                        section === "collections" && selectedCollectionId
+                          ? async (it) => {
+                              await removeFromCollection(selectedCollectionId, it.id);
+                              showToast(`Removed "${it.title}" from pack`);
+                              refreshLibrary(false);
+                            }
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -822,7 +1036,7 @@ export function App() {
           )}
         </AnimatePresence>
 
-        {/* Edit Modal */}
+        {/* Edit Reaction Modal (with custom LiquidSelect dropdowns) */}
         <AnimatePresence>
           {editingItem && (
             <motion.div
@@ -856,55 +1070,45 @@ export function App() {
                   <input
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
-                    className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
+                    className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                   />
                 </label>
 
                 <div className="grid grid-cols-2 gap-3">
-                  <label className="block space-y-1 text-xs">
-                    <span className="text-white/70">Category</span>
-                    <select
+                  <div className="space-y-1 text-xs">
+                    <span className="block text-white/70">Category</span>
+                    <LiquidSelect
                       value={editUniverse}
-                      onChange={(e) => setEditUniverse(e.target.value)}
-                      className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
-                    >
-                      <option value="anime_cartoon">Anime &amp; Cartoons</option>
-                      <option value="live_meme">Live &amp; Memes</option>
-                    </select>
-                  </label>
+                      options={[
+                        { value: "anime_cartoon", label: "Anime & Cartoons" },
+                        { value: "live_meme", label: "Live & Memes" },
+                      ]}
+                      onChange={setEditUniverse}
+                    />
+                  </div>
 
-                  <label className="block space-y-1 text-xs">
-                    <span className="text-white/70">Vibe</span>
-                    <select
+                  <div className="space-y-1 text-xs">
+                    <span className="block text-white/70">Vibe</span>
+                    <LiquidSelect
                       value={editVibe}
-                      onChange={(e) => setEditVibe(e.target.value)}
-                      className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
-                    >
-                      {VIBES.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={VIBES.map((v) => ({ value: v.id, label: v.label }))}
+                      onChange={setEditVibe}
+                    />
+                  </div>
                 </div>
 
                 {collections.length > 0 && (
-                  <label className="block space-y-1 text-xs">
-                    <span className="text-white/70">Add to Collection Pack</span>
-                    <select
+                  <div className="space-y-1 text-xs">
+                    <span className="block text-white/70">Add to Collection Pack</span>
+                    <LiquidSelect
                       value={editCollectionId}
-                      onChange={(e) => setEditCollectionId(e.target.value)}
-                      className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
-                    >
-                      <option value="">None</option>
-                      {collections.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      options={[
+                        { value: "", label: "None" },
+                        ...collections.map((c) => ({ value: c.id, label: c.name })),
+                      ]}
+                      onChange={setEditCollectionId}
+                    />
+                  </div>
                 )}
 
                 <label className="block space-y-1 text-xs">
@@ -912,7 +1116,7 @@ export function App() {
                   <input
                     value={editTags}
                     onChange={(e) => setEditTags(e.target.value)}
-                    className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
+                    className="w-full rounded-xl liquid-pill px-3.5 py-2 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
                   />
                 </label>
 
@@ -940,6 +1144,52 @@ export function App() {
                       Save
                     </button>
                   </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Factory Reset Confirmation Modal */}
+        <AnimatePresence>
+          {confirmResetOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+              onClick={() => setConfirmResetOpen(false)}
+            >
+              <motion.div
+                initial={{ scale: 0.94, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.94, opacity: 0 }}
+                transition={{ type: "spring", stiffness: 420, damping: 28 }}
+                onClick={(e) => e.stopPropagation()}
+                className="liquid-shell w-full max-w-sm rounded-3xl p-5 space-y-4"
+              >
+                <div className="flex items-center gap-2.5 text-rose-300">
+                  <WarningCircle size={22} weight="duotone" />
+                  <h3 className="text-sm font-semibold text-white">Confirm Factory Reset</h3>
+                </div>
+                <p className="text-xs leading-relaxed text-white/65">
+                  This clears all Mimora database records, collections, tags, cached thumbnails, and your saved KLIPY API key. Export a ZIP backup first if you want to restore everything later.
+                </p>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetOpen(false)}
+                    className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/80"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFactoryReset}
+                    className="rounded-full bg-rose-500/85 hover:bg-rose-500 px-4 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Reset Everything
+                  </button>
                 </div>
               </motion.div>
             </motion.div>

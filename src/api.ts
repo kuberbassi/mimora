@@ -1,11 +1,13 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  BackupInfo,
   CategoryCounts,
   Collection,
   ExternalGifResult,
   ExternalSearchResponse,
   ImportSummary,
+  RestoreSummary,
   SearchResponse,
 } from "./types";
 
@@ -140,6 +142,30 @@ export async function getSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   return invoke("save_settings", { settings });
+}
+
+export async function testKlipyKey(apiKey: string): Promise<boolean> {
+  return invoke("test_klipy_key", { apiKey });
+}
+
+export async function matchOwnedUrls(urls: string[]): Promise<Record<string, string>> {
+  return invoke("match_owned_urls", { urls });
+}
+
+export async function getBackupInfo(): Promise<BackupInfo> {
+  return invoke("get_backup_info");
+}
+
+export async function exportBackup(destPath: string): Promise<number> {
+  return invoke("export_backup", { destPath });
+}
+
+export async function restoreBackup(srcPath: string): Promise<RestoreSummary> {
+  return invoke("restore_backup", { srcPath });
+}
+
+export async function factoryReset(): Promise<void> {
+  return invoke("factory_reset");
 }
 
 export async function searchKlipyGifs(

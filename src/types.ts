@@ -85,9 +85,23 @@ export interface ImportSummary {
 export interface AppSettings {
   shortcut: string;
   autoPaste: boolean;
+  closeToTray: boolean;
   pasteMode: PasteMode;
   klipyApiKey: string;
   alwaysAnimateGrid: boolean;
+}
+
+export interface BackupInfo {
+  autoBackupPath: string;
+  lastAutoBackup: string | null;
+  totalGifs: number;
+  hasApiKey: boolean;
+}
+
+export interface RestoreSummary {
+  gifsRestored: number;
+  collectionsRestored: number;
+  apiKeyRestored: boolean;
 }
 
 export interface ExternalGifResult {

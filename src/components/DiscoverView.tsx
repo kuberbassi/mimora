@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { motion } from "motion/react";
-import { searchKlipyGifs, starKlipyGif, toggleFavorite } from "../api";
+import { matchOwnedUrls, searchKlipyGifs, starKlipyGif, toggleFavorite } from "../api";
 import type { ExternalGifResult } from "../types";
 
 interface DiscoverViewProps {
@@ -44,6 +44,23 @@ export function DiscoverView({ onStarred, onOpenSettings }: DiscoverViewProps) {
         if (cancelled) return;
         setResults((prev) => (page === 1 ? res.results : [...prev, ...res.results]));
         setHasMore(res.hasMore);
+        const urls = res.results.map((r) => r.downloadUrl);
+        if (urls.length > 0) {
+          matchOwnedUrls(urls)
+            .then((matches) => {
+              if (cancelled) return;
+              setStarredMap((prev) => {
+                const next = { ...prev };
+                for (const item of res.results) {
+                  if (matches[item.downloadUrl]) {
+                    next[item.id] = matches[item.downloadUrl];
+                  }
+                }
+                return next;
+              });
+            })
+            .catch(() => {});
+        }
       } catch (e) {
         if (!cancelled) {
           setError(String(e));
