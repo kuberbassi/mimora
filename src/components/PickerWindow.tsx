@@ -33,6 +33,7 @@ import type {
   VibeId,
 } from "../types";
 import { VIBES } from "../types";
+import { FlushableGifImg } from "./FlushableGifImg";
 import { MediaTile } from "./MediaTile";
 import { VibeIcon } from "./VibeIcon";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
@@ -57,6 +58,7 @@ export function PickerWindow() {
 
   const [alwaysAnimateGrid, setAlwaysAnimateGrid] = useState(true);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
 
   const [items, setItems] = useState<GifItem[]>([]);
   const [suggestion, setSuggestion] = useState<string | null>(null);
@@ -68,7 +70,7 @@ export function PickerWindow() {
   const loadSeqRef = useRef(0);
 
   const isCategoryScope = scope === "all" || scope === "local" || scope === "favorites";
-  const klipy = useKlipyDiscover({ enabled: scope === "discover", query, debounceMs: 320 });
+  const klipy = useKlipyDiscover({ enabled: isOpen && scope === "discover", query, debounceMs: 320 });
 
   useEffect(() => {
     getSettings()
@@ -124,18 +126,20 @@ export function PickerWindow() {
   };
 
   useEffect(() => {
+    if (!isOpen) return;
     loadLibrary(query, scope, universe, vibe, true);
-  }, [query, scope, universe, vibe]);
+  }, [isOpen, query, scope, universe, vibe]);
 
   useEffect(() => {
-    if (scope === "discover" && scrollContainerRef.current) {
+    if (isOpen && scope === "discover" && scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
-  }, [klipy.debouncedQuery, scope]);
+  }, [isOpen, klipy.debouncedQuery, scope]);
 
   useEffect(() => {
     inputRef.current?.focus();
     const unlistenOpen = listen("picker-opened", () => {
+      setIsOpen(true);
       setQuery("");
       klipy.resetPagination();
       setSelectedIdx(0);
@@ -148,14 +152,22 @@ export function PickerWindow() {
       loadLibrary("", scope, universe, vibe, true);
       setTimeout(() => inputRef.current?.focus(), 40);
     });
+    const unlistenClosed = listen("picker-closed", () => {
+      setIsOpen(false);
+      setItems([]);
+      klipy.clearResults();
+    });
     const unlistenMedia = listen("media-batch-ready", () => {
-      loadLibrary(query, scope, universe, vibe, false);
+      if (isOpen) {
+        loadLibrary(query, scope, universe, vibe, false);
+      }
     });
     return () => {
       unlistenOpen.then((fn) => fn());
+      unlistenClosed.then((fn) => fn());
       unlistenMedia.then((fn) => fn());
     };
-  }, [query, scope, universe, vibe]);
+  }, [isOpen, query, scope, universe, vibe]);
 
   const handleUseLibrary = async (item: GifItem) => {
     try {
@@ -471,7 +483,7 @@ export function PickerWindow() {
                         : ""
                     }`}
                   >
-                    <img
+                    <FlushableGifImg
                       src={item.previewUrl}
                       alt={item.title}
                       loading="eager"

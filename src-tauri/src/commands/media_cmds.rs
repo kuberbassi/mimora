@@ -5,7 +5,7 @@ use crate::providers::{ExternalGifResult, ExternalSearchResponse};
 use crate::{backup, clipboard_win, dispatch_paste_to_target, ffmpeg, media, providers, toggle_picker_window, AppState};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 #[tauri::command]
 pub fn import_folder(
@@ -207,9 +207,7 @@ pub async fn prepare_drag_file(state: State<'_, AppState>, gif_id: String) -> Re
 
 #[tauri::command]
 pub fn hide_picker(app: AppHandle) -> Result<(), String> {
-    if let Some(picker) = app.get_webview_window("picker") {
-        picker.hide().map_err(|e| e.to_string())?;
-    }
+    crate::hide_picker_window(&app);
     Ok(())
 }
 

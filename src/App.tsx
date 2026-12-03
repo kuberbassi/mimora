@@ -96,6 +96,7 @@ export function App() {
   const [gifs, setGifs] = useState<GifItem[]>([]);
   const [searchSuggestion, setSearchSuggestion] = useState<string | null>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [isVisible, setIsVisible] = useState(() => !document.hidden);
   const [counts, setCounts] = useState<CategoryCounts>({
     total: 0,
     animeCartoon: 0,
@@ -251,6 +252,12 @@ export function App() {
       unlisten.then((fn) => fn());
     };
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
+
+  useEffect(() => {
+    const onVis = () => setIsVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -861,7 +868,7 @@ export function App() {
                 renderItem={(item) => (
                   <MediaTile
                     item={item}
-                    alwaysAnimate={settings.alwaysAnimateGrid}
+                    alwaysAnimate={settings.alwaysAnimateGrid && isVisible}
                     onUse={async (it) => {
                       try {
                         const mode = await copyAndUseGif(it.id, false);

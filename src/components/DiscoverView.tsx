@@ -5,6 +5,7 @@ import { useKlipyGif } from "../api";
 import poweredByKlipy from "../assets/powered-by-klipy.svg";
 import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
 import type { ExternalGifResult } from "../types";
+import { FlushableGifImg } from "./FlushableGifImg";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
 interface DiscoverViewProps {
@@ -118,7 +119,7 @@ export function DiscoverView({ onStarred, onToast, onOpenSettings }: DiscoverVie
                 onClick={() => handleUseDirect(item)}
                 className="group relative aspect-[4/3] overflow-hidden rounded-2xl cursor-pointer liquid-card"
               >
-                <img
+                <FlushableGifImg
                   src={item.previewUrl}
                   alt={item.title}
                   loading="eager"

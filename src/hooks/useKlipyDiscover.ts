@@ -116,6 +116,13 @@ export function useKlipyDiscover({
     setDebouncedQuery("");
   };
 
+  const clearResults = () => {
+    setResults([]);
+    setPage(1);
+    setHasMore(false);
+    setError(null);
+  };
+
   return {
     debouncedQuery,
     results,
@@ -127,6 +134,7 @@ export function useKlipyDiscover({
     starredMap,
     loadNextPage: () => setPage((p) => p + 1),
     resetPagination,
+    clearResults,
     toggleStar,
   };
 }

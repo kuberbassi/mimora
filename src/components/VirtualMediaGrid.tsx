@@ -33,7 +33,7 @@ export function VirtualMediaGrid<T>({
   renderItem,
   scrollContainerRef,
   activeIndex,
-  overscanRows = 3,
+  overscanRows = 1,
   hasMore = false,
   onEndReached,
   footer,

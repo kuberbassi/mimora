@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { mediaUrl, prepareDragFile } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
+import { FlushableGifImg } from "./FlushableGifImg";
 import { VibeIcon } from "./VibeIcon";
 
 interface MediaTileProps {
@@ -144,7 +145,7 @@ export const MediaTile = memo(function MediaTile({
       }`}
     >
       {imgSrc ? (
-        <img
+        <FlushableGifImg
           src={imgSrc}
           alt={item.title}
           loading="eager"

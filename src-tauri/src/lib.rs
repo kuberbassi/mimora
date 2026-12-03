@@ -11,14 +11,17 @@ use clipboard_win::ForegroundTarget;
 use db::{Database, MediaJob};
 use media::TenorRef;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Notify;
+
+static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub db: Arc<Database>,
@@ -28,10 +31,51 @@ pub struct AppState {
     pub http: reqwest::Client,
 }
 
-pub(crate) fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarget, auto_paste: bool) {
+fn configure_webview2_memory_args() {
+    let extra = "--disk-cache-size=52428800 --disable-features=BackForwardCache --js-flags=--max-old-space-size=192";
+    let merged = match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        Ok(existing) if !existing.trim().is_empty() => format!("{existing} {extra}"),
+        _ => extra.to_string(),
+    };
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+}
+
+#[cfg(windows)]
+pub(crate) fn trim_working_set() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn trim_working_set() {}
+
+pub(crate) fn open_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return;
+    }
+    if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {
+        if let Ok(w) = WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }
+}
+
+pub(crate) fn hide_picker_window(app: &AppHandle) {
     if let Some(picker) = app.get_webview_window("picker") {
+        let _ = picker.emit("picker-closed", ());
         let _ = picker.hide();
     }
+    trim_working_set();
+}
+
+pub(crate) fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarget, auto_paste: bool) {
+    hide_picker_window(app);
     if auto_paste {
         let hwnd = target.hwnd;
         std::thread::spawn(move || {
@@ -47,7 +91,7 @@ pub(crate) fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<Fore
     if let Some(picker) = app.get_webview_window("picker") {
         let is_visible = picker.is_visible().unwrap_or(false);
         if is_visible {
-            let _ = picker.hide();
+            hide_picker_window(app);
         } else {
             let fg = clipboard_win::capture_foreground();
             if let Ok(mut guard) = last_target.lock() {
@@ -212,7 +256,9 @@ fn spawn_media_worker(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    configure_webview2_memory_args();
+
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -280,23 +326,14 @@ pub fn run() {
                             ..
                         } = event
                         {
-                            if let Some(w) = tray.app_handle().get_webview_window("main") {
-                                let _ = w.show();
-                                let _ = w.unminimize();
-                                let _ = w.set_focus();
-                            }
+                            open_main_window(tray.app_handle());
                         }
                     })
                     .on_menu_event(move |app, event| match event.id.as_ref() {
-                        "open_main" => {
-                            if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.show();
-                                let _ = w.unminimize();
-                                let _ = w.set_focus();
-                            }
-                        }
+                        "open_main" => open_main_window(app),
                         "open_picker" => toggle_picker_window(app, &target_c),
                         "quit" => {
+                            ALLOW_EXIT.store(true, Ordering::Relaxed);
                             if let Some(st) = app.try_state::<AppState>() {
                                 let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
                             }
@@ -319,17 +356,18 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if window.label() == "main" {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+                if let WindowEvent::CloseRequested { .. } = event {
                     let close_to_tray = window
                         .app_handle()
                         .try_state::<AppState>()
                         .and_then(|s| s.db.get_settings().ok())
                         .map(|s| s.close_to_tray)
                         .unwrap_or(true);
-                    if close_to_tray {
-                        api.prevent_close();
-                        let _ = window.hide();
+                    if !close_to_tray {
+                        ALLOW_EXIT.store(true, Ordering::Relaxed);
                     }
+                    // Allow main window to destroy on close so WebView2 memory returns to zero in tray
+                    trim_working_set();
                 }
             }
         })
@@ -367,6 +405,21 @@ pub fn run() {
             commands::settings_cmds::get_ffmpeg_status,
             commands::settings_cmds::install_ffmpeg,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Mimora");
+        .build(tauri::generate_context!())
+        .expect("error while building Mimora");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::ExitRequested { api, code, .. } = event {
+            if code.is_none() && !ALLOW_EXIT.load(Ordering::Relaxed) {
+                let keep_tray = app_handle
+                    .try_state::<AppState>()
+                    .and_then(|s| s.db.get_settings().ok())
+                    .map(|s| s.close_to_tray)
+                    .unwrap_or(true);
+                if keep_tray {
+                    api.prevent_exit();
+                }
+            }
+        }
+    });
 }
