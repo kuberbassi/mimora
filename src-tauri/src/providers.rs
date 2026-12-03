@@ -14,66 +14,19 @@ pub struct ExternalGifResult {
     pub tags: Vec<String>,
 }
 
-pub async fn search_giphy(api_key: &str, query: &str, limit: usize) -> Result<Vec<ExternalGifResult>, String> {
-    if api_key.trim().is_empty() {
-        return Err("Add your free Giphy Beta API key in Settings (developers.giphy.com)".to_string());
-    }
-    let client = reqwest::Client::new();
-    let endpoint = if query.trim().is_empty() {
-        "https://api.giphy.com/v1/gifs/trending"
-    } else {
-        "https://api.giphy.com/v1/gifs/search"
-    };
-
-    let res = client
-        .get(endpoint)
-        .query(&[
-            ("api_key", api_key.trim()),
-            ("q", query.trim()),
-            ("limit", &limit.to_string()),
-            ("rating", "pg-13"),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Giphy request failed: {e}"))?;
-
-    if !res.status().is_success() {
-        return Err(format!("Giphy API returned HTTP {}", res.status()));
-    }
-
-    let json: Value = res.json().await.map_err(|e| e.to_string())?;
-    let data = json["data"].as_array().cloned().unwrap_or_default();
-
-    let results = data
-        .into_iter()
-        .filter_map(|item| {
-            let id = item["id"].as_str()?.to_string();
-            let title = item["title"].as_str().unwrap_or("Giphy GIF").to_string();
-            let preview_url = item["images"]["fixed_width"]["url"]
-                .as_str()
-                .or_else(|| item["images"]["original"]["url"].as_str())?
-                .to_string();
-            let download_url = item["images"]["original"]["url"]
-                .as_str()
-                .or_else(|| item["images"]["original"]["mp4"].as_str())
-                .unwrap_or(&preview_url)
-                .to_string();
-
-            Some(ExternalGifResult {
-                id,
-                provider: "giphy".to_string(),
-                title,
-                preview_url,
-                download_url,
-                tags: Vec::new(),
-            })
-        })
-        .collect();
-
-    Ok(results)
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalSearchResponse {
+    pub results: Vec<ExternalGifResult>,
+    pub has_more: bool,
 }
 
-pub async fn search_klipy(api_key: &str, query: &str, limit: usize) -> Result<Vec<ExternalGifResult>, String> {
+pub async fn search_klipy(
+    api_key: &str,
+    query: &str,
+    page: usize,
+    per_page: usize,
+) -> Result<ExternalSearchResponse, String> {
     if api_key.trim().is_empty() {
         return Err("Add your free KLIPY API key in Settings (klipy.com)".to_string());
     }
@@ -87,7 +40,11 @@ pub async fn search_klipy(api_key: &str, query: &str, limit: usize) -> Result<Ve
 
     let res = client
         .get(&url)
-        .query(&[("q", query.trim()), ("per_page", &limit.to_string())])
+        .query(&[
+            ("q", query.trim()),
+            ("page", &page.max(1).to_string()),
+            ("per_page", &per_page.to_string()),
+        ])
         .send()
         .await
         .map_err(|e| format!("KLIPY request failed: {e}"))?;
@@ -97,19 +54,21 @@ pub async fn search_klipy(api_key: &str, query: &str, limit: usize) -> Result<Ve
     }
 
     let json: Value = res.json().await.map_err(|e| e.to_string())?;
+    let has_more = json["data"]["has_next"].as_bool().unwrap_or(false);
     let data = json["data"]["data"]
         .as_array()
         .or_else(|| json["data"].as_array())
         .cloned()
         .unwrap_or_default();
 
-    let results = data
+    let results: Vec<ExternalGifResult> = data
         .into_iter()
         .filter_map(|item| {
             let id = item["id"]
                 .as_str()
                 .map(|s| s.to_string())
-                .or_else(|| item["id"].as_i64().map(|n| n.to_string()))?;
+                .or_else(|| item["id"].as_i64().map(|n| n.to_string()))
+                .or_else(|| item["slug"].as_str().map(|s| s.to_string()))?;
             let title = item["title"]
                 .as_str()
                 .or_else(|| item["slug"].as_str())
@@ -117,10 +76,11 @@ pub async fn search_klipy(api_key: &str, query: &str, limit: usize) -> Result<Ve
                 .to_string();
 
             let file_obj = &item["file"];
-            let preview_url = file_obj["sm"]["gif"]["url"]
+            // Use medium/HD GIF for crisp Discover previews instead of low-res sm
+            let preview_url = file_obj["md"]["gif"]["url"]
                 .as_str()
-                .or_else(|| file_obj["md"]["gif"]["url"].as_str())
                 .or_else(|| file_obj["hd"]["gif"]["url"].as_str())
+                .or_else(|| file_obj["sm"]["gif"]["url"].as_str())
                 .or_else(|| item["url"].as_str())?
                 .to_string();
             let download_url = file_obj["hd"]["gif"]["url"]
@@ -149,10 +109,17 @@ pub async fn search_klipy(api_key: &str, query: &str, limit: usize) -> Result<Ve
         })
         .collect();
 
-    Ok(results)
+    Ok(ExternalSearchResponse {
+        has_more: has_more || results.len() >= per_page,
+        results,
+    })
 }
 
-pub async fn download_to_temp(url: &str, title: &str, temp_dir: &Path) -> Result<std::path::PathBuf, String> {
+pub async fn download_to_temp(
+    url: &str,
+    title: &str,
+    temp_dir: &Path,
+) -> Result<std::path::PathBuf, String> {
     fs::create_dir_all(temp_dir).map_err(|e| e.to_string())?;
     let client = reqwest::Client::new();
     let res = client

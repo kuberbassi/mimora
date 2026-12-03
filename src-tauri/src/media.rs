@@ -45,10 +45,6 @@ impl TenorRef {
     pub fn poster(&self) -> String {
         self.url("AAAAF", "png")
     }
-    /// Small animated WebP used for hover previews.
-    pub fn preview(&self) -> String {
-        self.url("AAAA2", "webp")
-    }
 }
 
 pub async fn download(client: &reqwest::Client, url: &str, dest: &Path) -> Result<u64, String> {

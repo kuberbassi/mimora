@@ -7,7 +7,7 @@ mod providers;
 use clipboard_win::ForegroundTarget;
 use db::{AppSettings, CategoryCounts, Collection, Database, GifItem, ImportSummary, MediaJob};
 use media::TenorRef;
-use providers::ExternalGifResult;
+use providers::{ExternalGifResult, ExternalSearchResponse};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{
@@ -31,6 +31,7 @@ fn list_gifs(
     query: Option<String>,
     universe: Option<String>,
     vibe: Option<String>,
+    source_type: Option<String>,
     favorites_only: Option<bool>,
     recent_only: Option<bool>,
     collection_id: Option<String>,
@@ -39,6 +40,7 @@ fn list_gifs(
         query.as_deref(),
         universe.as_deref(),
         vibe.as_deref(),
+        source_type.as_deref(),
         favorites_only.unwrap_or(false),
         recent_only.unwrap_or(false),
         collection_id.as_deref(),
@@ -49,8 +51,11 @@ fn list_gifs(
 fn get_category_counts(
     state: State<'_, AppState>,
     universe: Option<String>,
+    source_type: Option<String>,
 ) -> Result<CategoryCounts, String> {
-    state.db.get_category_counts(universe.as_deref())
+    state
+        .db
+        .get_category_counts(universe.as_deref(), source_type.as_deref())
 }
 
 #[tauri::command]
@@ -102,8 +107,8 @@ fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Result<I
             .db
             .import_single_file(&PathBuf::from(p), true, None, None, None, &[])
         {
-            Ok(true) => summary.imported += 1,
-            Ok(false) => summary.duplicates += 1,
+            Ok((_, true)) => summary.imported += 1,
+            Ok((_, false)) => summary.duplicates += 1,
             Err(_) => summary.failed += 1,
         }
     }
@@ -253,37 +258,35 @@ fn save_settings(
 }
 
 #[tauri::command]
-async fn search_external_gifs(
+async fn search_klipy_gifs(
     state: State<'_, AppState>,
-    provider: String,
     query: String,
-) -> Result<Vec<ExternalGifResult>, String> {
+    page: Option<usize>,
+) -> Result<ExternalSearchResponse, String> {
     let settings = state.db.get_settings()?;
-    match provider.as_str() {
-        "klipy" => providers::search_klipy(&settings.klipy_api_key, &query, 24).await,
-        "giphy" => providers::search_giphy(&settings.giphy_api_key, &query, 24).await,
-        _ => Err("Unsupported provider".to_string()),
-    }
+    providers::search_klipy(&settings.klipy_api_key, &query, page.unwrap_or(1), 36).await
 }
 
 #[tauri::command]
-async fn save_external_gif(
+async fn star_klipy_gif(
     state: State<'_, AppState>,
     item: ExternalGifResult,
-) -> Result<bool, String> {
+) -> Result<String, String> {
     let temp_dir = state.db.media_dir.join("_tmp");
     let downloaded = providers::download_to_temp(&item.download_url, &item.title, &temp_dir).await?;
     let res = state.db.import_single_file(
         &downloaded,
         true,
-        Some(&item.provider),
+        Some("klipy"),
         Some(&item.download_url),
         Some(&item.download_url),
         &item.tags,
     );
     let _ = std::fs::remove_file(&downloaded);
+    let (gif_id, _) = res?;
+    state.db.set_favorite(&gif_id, true)?;
     state.media_notify.notify_one();
-    res
+    Ok(gif_id)
 }
 
 fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<ForegroundTarget>>) {
@@ -321,14 +324,10 @@ fn register_shortcut(
 
 async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
     let poster_dest = db.media_dir.join("posters").join(format!("{}.png", job.id));
-    let preview_dest = db.media_dir.join("previews").join(format!("{}.webp", job.id));
 
     let mut poster_out: Option<String> = poster_dest
         .is_file()
         .then(|| poster_dest.to_string_lossy().to_string());
-    let mut preview_out: Option<String> = preview_dest
-        .is_file()
-        .then(|| preview_dest.to_string_lossy().to_string());
 
     if let Some(src) = &job.source_url {
         if let Some(tref) = TenorRef::parse(src) {
@@ -338,13 +337,6 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
                     .is_ok()
             {
                 poster_out = Some(poster_dest.to_string_lossy().to_string());
-            }
-            if preview_out.is_none()
-                && media::download(http, &tref.preview(), &preview_dest)
-                    .await
-                    .is_ok()
-            {
-                preview_out = Some(preview_dest.to_string_lossy().to_string());
             }
         }
     }
@@ -356,12 +348,8 @@ async fn process_job(db: &Database, http: &reqwest::Client, job: MediaJob) {
         }
     }
 
-    let state = if poster_out.is_some() || preview_out.is_some() {
-        1
-    } else {
-        2
-    };
-    let _ = db.set_media(&job.id, poster_out.as_deref(), preview_out.as_deref(), state);
+    let state = if poster_out.is_some() { 1 } else { 2 };
+    let _ = db.set_media(&job.id, poster_out.as_deref(), None, state);
 }
 
 fn spawn_media_worker(
@@ -494,8 +482,8 @@ pub fn run() {
             add_to_collection,
             get_settings,
             save_settings,
-            search_external_gifs,
-            save_external_gif,
+            search_klipy_gifs,
+            star_klipy_gif,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mimora");

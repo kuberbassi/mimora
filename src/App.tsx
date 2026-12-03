@@ -8,6 +8,7 @@ import {
   FolderPlus,
   GearSix,
   Globe,
+  HardDrives,
   Heart,
   Keyboard,
   Lightning,
@@ -22,6 +23,7 @@ import {
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  addToCollection,
   copyAndUseGif,
   createCollection,
   deleteGif,
@@ -50,7 +52,14 @@ import type {
 } from "./types";
 import { VIBES } from "./types";
 
-type NavSection = "all" | "favorites" | "recent" | "collections" | "discover" | "settings";
+type NavSection =
+  | "all"
+  | "local"
+  | "favorites"
+  | "recent"
+  | "collections"
+  | "discover"
+  | "settings";
 
 const PAGE_SIZE = 40;
 
@@ -74,7 +83,6 @@ export function App() {
     autoPaste: true,
     pasteMode: "smart",
     klipyApiKey: "",
-    giphyApiKey: "",
     alwaysAnimateGrid: false,
   });
   const [editingItem, setEditingItem] = useState<GifItem | null>(null);
@@ -82,22 +90,40 @@ export function App() {
   const [editUniverse, setEditUniverse] = useState("live_meme");
   const [editVibe, setEditVibe] = useState("general");
   const [editTags, setEditTags] = useState("");
+  const [editCollectionId, setEditCollectionId] = useState("");
   const [newCollectionName, setNewCollectionName] = useState("");
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const appWin = getCurrentWindow();
 
+  const hasCategoryFilters = section === "all" || section === "local";
+
   const refreshLibrary = async (resetPage = true) => {
     try {
-      const universeFilter =
-        section === "all" && selectedUniverse !== "all" ? selectedUniverse : undefined;
+      const cols = await listCollections();
+      setCollections(cols);
 
-      const [items, catCounts, cols] = await Promise.all([
+      // Keep Collections clean instead of dumping all items when no pack is selected
+      if (section === "collections" && !selectedCollectionId) {
+        if (cols.length > 0) {
+          setSelectedCollectionId(cols[0].id);
+        } else {
+          setGifs([]);
+        }
+        return;
+      }
+
+      const sourceFilter = section === "local" ? "local" : undefined;
+      const universeFilter =
+        hasCategoryFilters && selectedUniverse !== "all" ? selectedUniverse : undefined;
+
+      const [items, catCounts] = await Promise.all([
         listGifs({
           query,
           universe: universeFilter,
-          vibe: section === "all" && selectedVibe !== "all" ? selectedVibe : undefined,
+          vibe: hasCategoryFilters && selectedVibe !== "all" ? selectedVibe : undefined,
+          sourceType: sourceFilter,
           favoritesOnly: section === "favorites",
           recentOnly: section === "recent",
           collectionId:
@@ -105,12 +131,10 @@ export function App() {
               ? selectedCollectionId
               : undefined,
         }),
-        getCategoryCounts(universeFilter),
-        listCollections(),
+        getCategoryCounts(universeFilter, sourceFilter),
       ]);
       setGifs(items);
       setCounts(catCounts);
-      setCollections(cols);
       if (resetPage) setVisibleLimit(PAGE_SIZE);
     } catch (e) {
       console.error(e);
@@ -176,6 +200,7 @@ export function App() {
     setEditUniverse(item.universe || "live_meme");
     setEditVibe(item.primaryVibe || "general");
     setEditTags(item.tags.join(", "));
+    setEditCollectionId("");
   };
 
   const handleSaveEdit = async () => {
@@ -185,6 +210,9 @@ export function App() {
       .map((t) => t.trim())
       .filter(Boolean);
     await updateGifMetadata(editingItem.id, editTitle, editUniverse, editVibe, tags);
+    if (editCollectionId) {
+      await addToCollection(editCollectionId, editingItem.id);
+    }
     setEditingItem(null);
     refreshLibrary(false);
   };
@@ -201,7 +229,7 @@ export function App() {
     const created = await createCollection(newCollectionName.trim());
     setNewCollectionName("");
     setSelectedCollectionId(created.id);
-    refreshLibrary(false);
+    refreshLibrary(true);
   };
 
   const handleSaveSettings = async () => {
@@ -214,6 +242,7 @@ export function App() {
 
   const navItems: { id: NavSection; label: string; icon: React.ReactNode }[] = [
     { id: "all", label: "Library", icon: <SquaresFour size={16} weight="duotone" /> },
+    { id: "local", label: "Local", icon: <HardDrives size={16} weight="duotone" /> },
     { id: "favorites", label: "Favourites", icon: <Heart size={16} weight="duotone" /> },
     { id: "recent", label: "Recently Used", icon: <Clock size={16} weight="duotone" /> },
     { id: "collections", label: "Collections", icon: <Stack size={16} weight="duotone" /> },
@@ -382,7 +411,7 @@ export function App() {
 
           {/* Content Area */}
           <main className="flex flex-1 flex-col overflow-hidden p-4">
-            {section === "all" && (
+            {hasCategoryFilters && (
               <div className="mb-2.5 flex flex-col gap-1.5 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   {/* Core Category 1: Universe */}
@@ -420,7 +449,7 @@ export function App() {
                   </span>
                 </div>
 
-                {/* Core Category 2: Reaction Vibes (padded so focus/glow never clips) */}
+                {/* Core Category 2: Reaction Vibes */}
                 <div className="flex items-center gap-1.5 overflow-x-auto px-1 py-1.5">
                   <button
                     type="button"
@@ -491,7 +520,10 @@ export function App() {
                   <input
                     value={newCollectionName}
                     onChange={(e) => setNewCollectionName(e.target.value)}
-                    placeholder="New collection..."
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleCreateCollection();
+                    }}
+                    placeholder="New collection pack..."
                     className="rounded-full liquid-pill px-3.5 py-1.5 text-xs text-white placeholder:text-white/40 focus:outline-none"
                   />
                   <button
@@ -507,9 +539,9 @@ export function App() {
 
             {section === "discover" ? (
               <DiscoverView
-                onSaved={() => {
-                  showToast("Saved to your Mimora library");
-                  refreshLibrary(true);
+                onStarred={(msg) => {
+                  showToast(msg);
+                  refreshLibrary(false);
                 }}
                 onOpenSettings={() => setSection("settings")}
               />
@@ -578,7 +610,7 @@ export function App() {
 
                   <div className="liquid-surface rounded-2xl p-5 space-y-4">
                     <h2 className="text-sm font-semibold text-white">
-                      Free GIF Discovery APIs (Optional)
+                      KLIPY Discovery API
                     </h2>
                     <label className="block space-y-1.5 text-xs">
                       <span className="text-white/70">KLIPY API Key (klipy.com)</span>
@@ -589,20 +621,6 @@ export function App() {
                           setSettings({ ...settings, klipyApiKey: e.target.value })
                         }
                         placeholder="Paste free KLIPY developer key..."
-                        className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
-                      />
-                    </label>
-                    <label className="block space-y-1.5 text-xs">
-                      <span className="text-white/70">
-                        Giphy Beta API Key (developers.giphy.com)
-                      </span>
-                      <input
-                        type="password"
-                        value={settings.giphyApiKey}
-                        onChange={(e) =>
-                          setSettings({ ...settings, giphyApiKey: e.target.value })
-                        }
-                        placeholder="Paste free Giphy Beta key..."
                         className="w-full rounded-xl liquid-pill px-3 py-2 text-sm text-white focus:outline-none"
                       />
                     </label>
@@ -617,11 +635,25 @@ export function App() {
                   </button>
                 </div>
               </div>
+            ) : section === "collections" && collections.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center text-center text-white/60">
+                <Stack size={32} weight="duotone" className="mb-2 text-violet-300/70" />
+                <p className="text-sm font-medium text-white/85">No custom collections yet</p>
+                <p className="mt-1 max-w-sm text-xs text-white/45">
+                  Collections let you group reactions into custom packs (like Roasts, Gaming, or Anime). Create one above, then assign GIFs via the edit icon.
+                </p>
+              </div>
             ) : gifs.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center text-center text-white/55">
-                <p className="text-sm font-medium">No reactions match this filter</p>
+                <p className="text-sm font-medium">
+                  {section === "collections"
+                    ? "This collection pack is empty"
+                    : "No reactions match this filter"}
+                </p>
                 <p className="mt-1 text-xs text-white/35">
-                  Try another search term or switch categories above
+                  {section === "collections"
+                    ? "Click the edit icon on any GIF in Library or Local to add it to this pack"
+                    : "Try another search term or switch categories above"}
                 </p>
               </div>
             ) : (
@@ -743,6 +775,24 @@ export function App() {
                     </select>
                   </label>
                 </div>
+
+                {collections.length > 0 && (
+                  <label className="block space-y-1 text-xs">
+                    <span className="text-white/70">Add to Collection Pack</span>
+                    <select
+                      value={editCollectionId}
+                      onChange={(e) => setEditCollectionId(e.target.value)}
+                      className="w-full rounded-xl liquid-pill bg-[#17112b] px-3 py-2 text-sm text-white focus:outline-none"
+                    >
+                      <option value="">None</option>
+                      {collections.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
                 <label className="block space-y-1 text-xs">
                   <span className="text-white/70">Tags (comma separated)</span>

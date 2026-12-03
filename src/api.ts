@@ -4,6 +4,7 @@ import type {
   CategoryCounts,
   Collection,
   ExternalGifResult,
+  ExternalSearchResponse,
   GifItem,
   ImportSummary,
 } from "./types";
@@ -16,6 +17,7 @@ export async function listGifs(params: {
   query?: string;
   universe?: string;
   vibe?: string;
+  sourceType?: "local" | "provider";
   favoritesOnly?: boolean;
   recentOnly?: boolean;
   collectionId?: string;
@@ -24,14 +26,21 @@ export async function listGifs(params: {
     query: params.query ?? null,
     universe: params.universe ?? null,
     vibe: params.vibe ?? null,
+    sourceType: params.sourceType ?? null,
     favoritesOnly: params.favoritesOnly ?? false,
     recentOnly: params.recentOnly ?? false,
     collectionId: params.collectionId ?? null,
   });
 }
 
-export async function getCategoryCounts(universe?: string): Promise<CategoryCounts> {
-  return invoke("get_category_counts", { universe: universe ?? null });
+export async function getCategoryCounts(
+  universe?: string,
+  sourceType?: "local" | "provider"
+): Promise<CategoryCounts> {
+  return invoke("get_category_counts", {
+    universe: universe ?? null,
+    sourceType: sourceType ?? null,
+  });
 }
 
 export async function toggleFavorite(gifId: string): Promise<boolean> {
@@ -110,13 +119,13 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   return invoke("save_settings", { settings });
 }
 
-export async function searchExternalGifs(
-  provider: "klipy" | "giphy",
-  query: string
-): Promise<ExternalGifResult[]> {
-  return invoke("search_external_gifs", { provider, query });
+export async function searchKlipyGifs(
+  query: string,
+  page = 1
+): Promise<ExternalSearchResponse> {
+  return invoke("search_klipy_gifs", { query, page });
 }
 
-export async function saveExternalGif(item: ExternalGifResult): Promise<boolean> {
-  return invoke("save_external_gif", { item });
+export async function starKlipyGif(item: ExternalGifResult): Promise<string> {
+  return invoke("star_klipy_gif", { item });
 }

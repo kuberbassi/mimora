@@ -17,7 +17,7 @@
 - **Zero-AI Logic Engine** - Instant local categorization into Universe (`Anime & Cartoons` / `Live & Memes`) and 8 Reaction Vibes.
 - **Quick Picker (`Ctrl+Shift+G`)** - Floating glass picker over Discord, WhatsApp, or any app.
 - **Native Discord Paste** - Embeds GIFs natively in Discord and drops real `.gif` files elsewhere.
-- **Free Discovery** - Optional KLIPY and GIPHY search with one-click local save.
+- **Free Discovery** - Optional KLIPY search with one-click Star to Favourites.
 - **100% Local** - No accounts, no servers, no cloud costs.
 
 ### Run Locally

@@ -29,14 +29,14 @@ export function MediaTile({
   const [inView, setInView] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [posterLoaded, setPosterLoaded] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
 
   const isVideo = item.mimeType.startsWith("video/");
   const shouldAnimate = alwaysAnimate || hovered || selected;
   const vibeMeta = VIBES.find((v) => v.id === item.primaryVibe);
 
   const posterSrc = item.posterPath ? mediaUrl(item.posterPath) : null;
-  const previewSrc = item.previewPath ? mediaUrl(item.previewPath) : null;
   const rawSrc = mediaUrl(item.localPath);
 
   useEffect(() => {
@@ -62,6 +62,7 @@ export function MediaTile({
       vid.play().catch(() => {});
     } else {
       vid.pause();
+      setVideoReady(false);
     }
   }, [shouldAnimate]);
 
@@ -71,15 +72,9 @@ export function MediaTile({
     setTimeout(() => setCopied(false), 850);
   };
 
-  // Pick the fastest, lightest media representation:
-  // 1) If we have a generated WebP animated preview + PNG poster, swap purely between <img> tags!
-  // 2) Otherwise if non-video (GIF/WebP), render <img> directly.
-  // 3) Fallback for local-only MP4/WebM without Tenor poster: render <video preload="metadata"> (no crossOrigin).
-  const activeImgSrc = shouldAnimate
-    ? previewSrc ?? (!isVideo ? rawSrc : posterSrc)
-    : posterSrc ?? (!isVideo ? rawSrc : null);
-
-  const useVideoFallback = inView && isVideo && !activeImgSrc;
+  // Static poster when idle; full HD local video/GIF overlaid cleanly on hover or select
+  const staticImgSrc = posterSrc ?? (!isVideo ? rawSrc : null);
+  const mountHdVideo = inView && isVideo && (shouldAnimate || !posterSrc);
 
   return (
     <div
@@ -97,36 +92,50 @@ export function MediaTile({
     >
       {!inView ? (
         <div className="h-full w-full bg-white/[0.03]" />
-      ) : useVideoFallback ? (
-        <video
-          ref={videoRef}
-          src={rawSrc}
-          muted
-          loop
-          playsInline
-          preload={shouldAnimate ? "auto" : "metadata"}
-          onLoadedData={() => setLoaded(true)}
-          className={`h-full w-full object-cover transition-opacity duration-200 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
-        />
-      ) : activeImgSrc ? (
-        <img
-          src={activeImgSrc}
-          alt={item.title}
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          className={`h-full w-full object-cover transition-opacity duration-200 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
-        />
       ) : (
-        <div className="h-full w-full animate-pulse bg-white/[0.04]" />
+        <>
+          {staticImgSrc && (
+            <img
+              src={staticImgSrc}
+              alt={item.title}
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setPosterLoaded(true)}
+              className={`h-full w-full object-cover transition-opacity duration-200 ${
+                posterLoaded ? "opacity-100" : "opacity-0"
+              }`}
+            />
+          )}
+
+          {mountHdVideo && (
+            <video
+              ref={videoRef}
+              src={rawSrc}
+              muted
+              loop
+              autoPlay={shouldAnimate}
+              playsInline
+              preload={shouldAnimate ? "auto" : "metadata"}
+              onCanPlay={() => setVideoReady(true)}
+              onLoadedData={() => setVideoReady(true)}
+              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-150 ${
+                shouldAnimate && videoReady
+                  ? "opacity-100"
+                  : !staticImgSrc && videoReady
+                    ? "opacity-100"
+                    : "opacity-0"
+              }`}
+            />
+          )}
+
+          {!posterLoaded && !videoReady && (
+            <div className="absolute inset-0 animate-pulse bg-white/[0.04]" />
+          )}
+        </>
       )}
 
       {/* Corner controls */}
-      <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center justify-between gap-1">
+      <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex items-center justify-between gap-1">
         {vibeMeta && !compact && (
           <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white/90 border border-white/15">
             <VibeIcon vibe={item.primaryVibe} size={11} weight="fill" />
@@ -167,8 +176,8 @@ export function MediaTile({
         </div>
       </div>
 
-      {/* Hover title + copy badge */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      {/* Hover caption */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
         <div className="flex items-center justify-between gap-2">
           <p className="truncate text-[11px] font-medium text-white/95">{item.title}</p>
           <span className="shrink-0 rounded-full bg-white/15 p-1 text-white">
@@ -182,7 +191,7 @@ export function MediaTile({
       </div>
 
       {copied && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-violet-600/35 backdrop-blur-[2px]">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-violet-600/35 backdrop-blur-[2px]">
           <div className="rounded-full bg-black/80 px-3 py-1 text-xs font-semibold text-white border border-white/25 shadow-lg">
             Ready
           </div>

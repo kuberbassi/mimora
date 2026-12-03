@@ -81,7 +81,6 @@ export interface AppSettings {
   autoPaste: boolean;
   pasteMode: PasteMode;
   klipyApiKey: string;
-  giphyApiKey: string;
   alwaysAnimateGrid: boolean;
 }
 
@@ -92,4 +91,9 @@ export interface ExternalGifResult {
   previewUrl: string;
   downloadUrl: string;
   tags: string[];
+}
+
+export interface ExternalSearchResponse {
+  results: ExternalGifResult[];
+  hasMore: boolean;
 }

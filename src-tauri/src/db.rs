@@ -80,7 +80,6 @@ pub struct AppSettings {
     /// "smart" | "link" | "file"
     pub paste_mode: String,
     pub klipy_api_key: String,
-    pub giphy_api_key: String,
     pub always_animate_grid: bool,
 }
 
@@ -91,7 +90,6 @@ impl Default for AppSettings {
             auto_paste: true,
             paste_mode: "smart".to_string(),
             klipy_api_key: String::new(),
-            giphy_api_key: String::new(),
             always_animate_grid: false,
         }
     }
@@ -346,7 +344,6 @@ impl Database {
                 "auto_paste" => s.auto_paste = v == "true",
                 "paste_mode" => s.paste_mode = v,
                 "klipy_api_key" => s.klipy_api_key = v,
-                "giphy_api_key" => s.giphy_api_key = v,
                 "always_animate_grid" => s.always_animate_grid = v == "true",
                 _ => {}
             }
@@ -361,7 +358,6 @@ impl Database {
             ("auto_paste", s.auto_paste.to_string()),
             ("paste_mode", s.paste_mode.clone()),
             ("klipy_api_key", s.klipy_api_key.clone()),
-            ("giphy_api_key", s.giphy_api_key.clone()),
             ("always_animate_grid", s.always_animate_grid.to_string()),
         ];
         for (k, v) in pairs {
@@ -399,14 +395,15 @@ impl Database {
             let provider = src.as_deref().and_then(TenorRef::parse).map(|_| "tenor");
 
             match self.import_single_file(path, copy_to_library, provider, src.as_deref(), None, &[]) {
-                Ok(true) => summary.imported += 1,
-                Ok(false) => summary.duplicates += 1,
+                Ok((_, true)) => summary.imported += 1,
+                Ok((_, false)) => summary.duplicates += 1,
                 Err(_) => summary.failed += 1,
             }
         }
         Ok(summary)
     }
 
+    /// Returns `(gif_id, was_newly_inserted)`.
     pub fn import_single_file(
         &self,
         src_path: &Path,
@@ -415,20 +412,21 @@ impl Database {
         source_url: Option<&str>,
         share_url: Option<&str>,
         extra_tags: &[String],
-    ) -> Result<bool, String> {
+    ) -> Result<(String, bool), String> {
         let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
         let content_hash = hex::encode(Sha256::digest(&bytes));
 
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let exists: bool = conn
+        let existing_id: Option<String> = conn
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM gifs WHERE content_hash = ?1)",
+                "SELECT id FROM gifs WHERE content_hash = ?1",
                 params![content_hash],
                 |r| r.get(0),
             )
+            .optional()
             .map_err(|e| e.to_string())?;
-        if exists {
-            return Ok(false);
+        if let Some(eid) = existing_id {
+            return Ok((eid, false));
         }
 
         let filename = src_path
@@ -491,7 +489,7 @@ impl Database {
         for tag in classified.auto_tags {
             attach_tag(&conn, &id, &tag)?;
         }
-        Ok(true)
+        Ok((id, true))
     }
 
     pub fn list_gifs(
@@ -499,6 +497,7 @@ impl Database {
         query: Option<&str>,
         universe: Option<&str>,
         vibe: Option<&str>,
+        source_type: Option<&str>,
         favorites_only: bool,
         recent_only: bool,
         collection_id: Option<&str>,
@@ -515,6 +514,10 @@ impl Database {
             sql.push_str(" INNER JOIN collection_items ci ON ci.gif_id = g.id");
             conds.push("ci.collection_id = ?");
             args.push(cid.to_string());
+        }
+        if let Some(st) = source_type.filter(|s| !s.is_empty() && *s != "all") {
+            conds.push("g.source_type = ?");
+            args.push(st.to_string());
         }
         if favorites_only {
             conds.push("f.gif_id IS NOT NULL");
@@ -625,6 +628,21 @@ impl Database {
         Ok(())
     }
 
+    pub fn set_favorite(&self, gif_id: &str, fav: bool) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        if fav {
+            conn.execute(
+                "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+                params![gif_id, Utc::now().to_rfc3339()],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute("DELETE FROM favorites WHERE gif_id = ?1", params![gif_id])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     pub fn toggle_favorite(&self, gif_id: &str) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let removed = conn
@@ -681,14 +699,20 @@ impl Database {
         Ok(())
     }
 
-    pub fn get_category_counts(&self, universe: Option<&str>) -> Result<CategoryCounts, String> {
+    pub fn get_category_counts(
+        &self,
+        universe: Option<&str>,
+        source_type: Option<&str>,
+    ) -> Result<CategoryCounts, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let st = source_type.filter(|s| !s.is_empty() && *s != "all").unwrap_or("");
         let (total, anime_cartoon, live_meme): (i64, i64, i64) = conn
             .query_row(
                 "SELECT COUNT(1),
                         COALESCE(SUM(universe = 'anime_cartoon'), 0),
-                        COALESCE(SUM(universe = 'live_meme'), 0) FROM gifs",
-                [],
+                        COALESCE(SUM(universe = 'live_meme'), 0)
+                 FROM gifs WHERE (?1 = '' OR source_type = ?1)",
+                params![st],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(|e| e.to_string())?;
@@ -697,11 +721,12 @@ impl Database {
         let mut stmt = conn
             .prepare_cached(
                 "SELECT primary_vibe, COUNT(1) FROM gifs
-                 WHERE (?1 = '' OR universe = ?1) GROUP BY primary_vibe",
+                 WHERE (?1 = '' OR universe = ?1) AND (?2 = '' OR source_type = ?2)
+                 GROUP BY primary_vibe",
             )
             .map_err(|e| e.to_string())?;
         let vibes = stmt
-            .query_map(params![u], |r| Ok(VibeCount { vibe: r.get(0)?, count: r.get(1)? }))
+            .query_map(params![u, st], |r| Ok(VibeCount { vibe: r.get(0)?, count: r.get(1)? }))
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
