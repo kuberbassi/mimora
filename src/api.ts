@@ -11,6 +11,7 @@ import type {
   ImportSummary,
   RestoreSummary,
   SearchResponse,
+  UpdateInfo,
 } from "./types";
 
 export function mediaUrl(localPath: string): string {
@@ -210,4 +211,24 @@ export async function prepareDragFile(gifId: string): Promise<string> {
 
 export async function importFromUrl(url: string, favorite = false): Promise<GifItem> {
   return invoke("import_from_url", { url, favorite });
+}
+
+export async function getAppVersion(): Promise<string> {
+  return invoke("get_app_version");
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  return invoke("open_external_url", { url });
+}
+
+export async function getCachedUpdate(): Promise<UpdateInfo | null> {
+  return invoke("get_cached_update");
+}
+
+export async function checkForUpdate(): Promise<UpdateInfo> {
+  return invoke("check_for_update");
+}
+
+export async function downloadAndInstallUpdate(info: UpdateInfo): Promise<void> {
+  return invoke("download_and_install_update", { info });
 }

@@ -492,6 +492,30 @@ mod tests {
         assert_eq!(db.total_count().unwrap(), 1);
         assert!(db.get_gif(&gif_id).unwrap().is_favorite);
 
+        // Verify legacy backup JSON without newer toggle fields restores cleanly with defaults.
+        let legacy_json = tmp.join("legacy.json");
+        fs::write(
+            &legacy_json,
+            r#"{
+              "version": 1,
+              "exportedAt": "2026-01-01T00:00:00Z",
+              "settings": {
+                "shortcut": "CommandOrControl+Shift+G",
+                "autoPaste": true,
+                "closeToTray": true,
+                "pasteMode": "smart",
+                "klipyApiKey": "legacy-key"
+              },
+              "gifs": [],
+              "collections": []
+            }"#,
+        )
+        .unwrap();
+        let legacy_summary = restore_backup(&db, &legacy_json).unwrap();
+        assert!(legacy_summary.api_key_restored);
+        assert!(db.get_settings().unwrap().always_animate_grid);
+        assert!(db.get_settings().unwrap().auto_update_check);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

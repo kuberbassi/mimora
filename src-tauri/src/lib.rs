@@ -6,6 +6,7 @@ mod ffmpeg;
 mod logic_engine;
 mod media;
 mod providers;
+mod updater;
 mod webview_opt;
 
 use clipboard_win::ForegroundTarget;
@@ -32,6 +33,7 @@ pub struct AppState {
     pub media_notify: Arc<Notify>,
     pub backup_notify: Arc<Notify>,
     pub last_target: Arc<Mutex<ForegroundTarget>>,
+    pub latest_update: Arc<Mutex<Option<updater::UpdateInfo>>>,
     pub http: reqwest::Client,
 }
 
@@ -52,6 +54,15 @@ fn configure_webview2_memory_args() {
 
 pub(crate) fn trim_working_set() {
     webview_opt::trim_process_tree();
+}
+
+pub(crate) fn exit_app_cleanly(app: &AppHandle) {
+    ALLOW_EXIT.store(true, Ordering::Relaxed);
+    if let Some(st) = app.try_state::<AppState>() {
+        let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
+        let _ = st.db.checkpoint_wal();
+    }
+    app.exit(0);
 }
 
 pub(crate) fn open_main_window(app: &AppHandle) {
@@ -408,10 +419,12 @@ pub fn run() {
                 .expect("failed to resolve app data dir");
             let db = Arc::new(Database::init(&data_dir).expect("failed to init sqlite"));
             cleanup_stale_temp(&db.media_dir.join("_tmp"));
+            updater::cleanup_updates_dir(&data_dir);
 
             let media_notify = Arc::new(Notify::new());
             let backup_notify = Arc::new(Notify::new());
             let last_target = Arc::new(Mutex::new(ForegroundTarget::default()));
+            let latest_update = Arc::new(Mutex::new(None));
             let http = media::http_client();
 
             if db.total_count().unwrap_or(0) == 0 {
@@ -441,6 +454,7 @@ pub fn run() {
             let settings = db.get_settings().unwrap_or_default();
             let _ = register_shortcut(app.handle(), &settings.shortcut, last_target.clone());
 
+            let version = app.package_info().version.to_string();
             let open_main = MenuItem::with_id(app, "open_main", "Open Mimora", true, None::<&str>)?;
             let open_picker = MenuItem::with_id(
                 app,
@@ -449,16 +463,37 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
-            let sep = PredefinedMenuItem::separator(app)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let version_item = MenuItem::with_id(
+                app,
+                "version_info",
+                format!("Mimora v{version}"),
+                false,
+                None::<&str>,
+            )?;
+            let github_item =
+                MenuItem::with_id(app, "open_github", "GitHub Repository", true, None::<&str>)?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Mimora", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_main, &open_picker, &sep, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &open_main,
+                    &open_picker,
+                    &sep1,
+                    &version_item,
+                    &github_item,
+                    &sep2,
+                    &quit,
+                ],
+            )?;
 
             let target_c = last_target.clone();
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::new()
                     .icon(icon)
                     .menu(&menu)
-                    .tooltip("Mimora - Local GIF Library")
+                    .tooltip(format!("Mimora v{version} - Local GIF Library"))
                     .on_tray_icon_event(|tray, event| {
                         if let TrayIconEvent::Click {
                             button: MouseButton::Left,
@@ -472,17 +507,31 @@ pub fn run() {
                     .on_menu_event(move |app, event| match event.id.as_ref() {
                         "open_main" => open_main_window(app),
                         "open_picker" => toggle_picker_window(app, &target_c),
-                        "quit" => {
-                            ALLOW_EXIT.store(true, Ordering::Relaxed);
-                            if let Some(st) = app.try_state::<AppState>() {
-                                let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
-                                let _ = st.db.checkpoint_wal();
-                            }
-                            app.exit(0);
+                        "open_github" => {
+                            let _ = updater::open_external_url(updater::REPO_URL);
                         }
+                        "quit" => exit_app_cleanly(app),
                         _ => {}
                     })
                     .build(app);
+            }
+
+            if settings.auto_update_check {
+                let app_u = app.handle().clone();
+                let http_u = http.clone();
+                let ver_u = version;
+                let cache_u = latest_update.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                    if let Ok(info) = updater::check_for_update(&http_u, &ver_u).await {
+                        if let Ok(mut guard) = cache_u.lock() {
+                            *guard = Some(info.clone());
+                        }
+                        if info.update_available {
+                            let _ = app_u.emit("update-available", info);
+                        }
+                    }
+                });
             }
 
             backup_notify.notify_one();
@@ -492,6 +541,7 @@ pub fn run() {
                 media_notify,
                 backup_notify,
                 last_target,
+                latest_update,
                 http,
             });
             Ok(())
@@ -590,6 +640,11 @@ pub fn run() {
             commands::settings_cmds::factory_reset,
             commands::settings_cmds::get_ffmpeg_status,
             commands::settings_cmds::install_ffmpeg,
+            commands::settings_cmds::get_app_version,
+            commands::settings_cmds::open_external_url,
+            commands::settings_cmds::check_for_update,
+            commands::settings_cmds::get_cached_update,
+            commands::settings_cmds::download_and_install_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mimora");

@@ -91,6 +91,26 @@ export interface AppSettings {
   pasteMode: PasteMode;
   klipyApiKey: string;
   alwaysAnimateGrid: boolean;
+  autoUpdateCheck: boolean;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+  assetSize: number;
+  sha256Digest: string | null;
+  notes: string;
+}
+
+export interface UpdateProgress {
+  stage: "downloading" | "verifying" | "launching";
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
 }
 
 export interface BackupInfo {

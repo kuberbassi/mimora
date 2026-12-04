@@ -30,7 +30,8 @@
 | **URL & Folder Import** | Paste Tenor, KLIPY, Google, or direct media URLs, or import folders with perceptual duplicate detection |
 | **Offline FFmpeg Sidecar** | Optional 1-click `ffmpeg.exe` in app data for offline `.mp4` &harr; `.gif` conversion and compact `240px` grid micro-previews |
 | **KLIPY Discover** | Infinite scroll with direct 1-click copy/paste and instant Star to Favourites (Powered by KLIPY) |
-| **Tray & Memory Engine** | Virtualized grid unloading, WebView2 minimize/hide suspension, child working-set trim, and idle tray UI teardown |
+| **Tray & Memory Engine** | Single-instance guard, tray version &amp; GitHub shortcut, virtualized grid unloading, WebView2 minimize trim, and idle tray teardown |
+| **Auto-Updates** | Optional background check against GitHub latest release with 1-click passive installer download &amp; SHA-256 verification |
 | **Portable Backup** | Debounced local snapshots, 1-click `.zip` export and restore, and clean factory reset (library, packs, settings, API key, sidecar) |
 
 <br />

@@ -1,7 +1,8 @@
 use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
-use crate::{backup, ffmpeg, providers, register_shortcut, AppState};
+use crate::updater::UpdateInfo;
+use crate::{backup, exit_app_cleanly, ffmpeg, providers, register_shortcut, updater, AppState};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, State};
 
@@ -67,6 +68,7 @@ pub fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), S
     if bin_dir.exists() {
         let _ = std::fs::remove_dir_all(&bin_dir);
     }
+    updater::cleanup_updates_dir(&state.app_data_dir);
     let defaults = AppSettings::default();
     let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
     let _ = app.emit("settings-changed", defaults);
@@ -83,4 +85,45 @@ pub async fn install_ffmpeg(app: AppHandle, state: State<'_, AppState>) -> Resul
     ffmpeg::install_sidecar(&app, &state.app_data_dir).await?;
     state.media_notify.notify_one();
     Ok(ffmpeg::status(&state.app_data_dir))
+}
+
+#[tauri::command]
+pub fn get_app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    updater::open_external_url(&url)
+}
+
+#[tauri::command]
+pub fn get_cached_update(state: State<'_, AppState>) -> Option<UpdateInfo> {
+    state.latest_update.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle, state: State<'_, AppState>) -> Result<UpdateInfo, String> {
+    let version = app.package_info().version.to_string();
+    let info = updater::check_for_update(&state.http, &version).await?;
+    if let Ok(mut guard) = state.latest_update.lock() {
+        *guard = Some(info.clone());
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    info: UpdateInfo,
+) -> Result<(), String> {
+    let version = app.package_info().version.to_string();
+    let installer_path =
+        updater::download_installer(&app, &state.app_data_dir, &info, &version).await?;
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    let _ = state.db.checkpoint_wal();
+    updater::spawn_installer(&installer_path)?;
+    exit_app_cleanly(&app);
+    Ok(())
 }

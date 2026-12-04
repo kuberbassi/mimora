@@ -80,6 +80,10 @@ pub struct ImportSummary {
     pub failed: usize,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -89,7 +93,10 @@ pub struct AppSettings {
     /// "smart" | "link" | "file" | "mp4"
     pub paste_mode: String,
     pub klipy_api_key: String,
+    #[serde(default = "default_true")]
     pub always_animate_grid: bool,
+    #[serde(default = "default_true")]
+    pub auto_update_check: bool,
 }
 
 impl Default for AppSettings {
@@ -101,6 +108,7 @@ impl Default for AppSettings {
             paste_mode: "smart".to_string(),
             klipy_api_key: String::new(),
             always_animate_grid: true,
+            auto_update_check: true,
         }
     }
 }
@@ -379,6 +387,7 @@ impl Database {
                 "paste_mode" => s.paste_mode = v,
                 "klipy_api_key" => s.klipy_api_key = v,
                 "always_animate_grid" => s.always_animate_grid = v == "true",
+                "auto_update_check" => s.auto_update_check = v == "true",
                 _ => {}
             }
         }
@@ -394,6 +403,7 @@ impl Database {
             ("paste_mode", s.paste_mode.clone()),
             ("klipy_api_key", s.klipy_api_key.clone()),
             ("always_animate_grid", s.always_animate_grid.to_string()),
+            ("auto_update_check", s.auto_update_check.to_string()),
         ];
         for (k, v) in pairs {
             conn.execute(

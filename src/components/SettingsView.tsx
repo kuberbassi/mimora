@@ -1,11 +1,15 @@
 import { useState } from "react";
 import {
   ArrowCounterClockwise,
+  ArrowSquareOut,
+  ArrowsClockwise,
   CloudArrowDown,
   CloudArrowUp,
   Cpu,
+  DownloadSimple,
   Eye,
   EyeSlash,
+  GithubLogo,
   ShieldCheck,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
@@ -15,6 +19,8 @@ import type {
   FfmpegProgress,
   FfmpegStatus,
   PasteMode,
+  UpdateInfo,
+  UpdateProgress,
 } from "../types";
 import { LiquidSelect } from "./LiquidSelect";
 import { LiquidToggle } from "./LiquidToggle";
@@ -45,11 +51,17 @@ const PASTE_MODE_OPTIONS = [
 
 interface SettingsViewProps {
   settings: AppSettings;
+  appVersion: string;
   backupInfo: BackupInfo | null;
   ffmpegStatus: FfmpegStatus;
   installingFfmpeg: boolean;
   ffmpegProgress: FfmpegProgress | null;
   testingKey: boolean;
+  updateInfo: UpdateInfo | null;
+  checkingUpdate: boolean;
+  installingUpdate: boolean;
+  updateProgress: UpdateProgress | null;
+  updateError: string | null;
   onChangeDraft: (next: AppSettings) => void;
   onSaveSettings: (override?: AppSettings, silent?: boolean) => void;
   onTestKlipyKey: () => void;
@@ -57,15 +69,24 @@ interface SettingsViewProps {
   onRestoreBackup: () => void;
   onRequestFactoryReset: () => void;
   onInstallFfmpeg: () => void;
+  onCheckUpdate: () => void;
+  onInstallUpdate: () => void;
+  onOpenGitHub: (url?: string) => void;
 }
 
 export function SettingsView({
   settings,
+  appVersion,
   backupInfo,
   ffmpegStatus,
   installingFfmpeg,
   ffmpegProgress,
   testingKey,
+  updateInfo,
+  checkingUpdate,
+  installingUpdate,
+  updateProgress,
+  updateError,
   onChangeDraft,
   onSaveSettings,
   onTestKlipyKey,
@@ -73,6 +94,9 @@ export function SettingsView({
   onRestoreBackup,
   onRequestFactoryReset,
   onInstallFfmpeg,
+  onCheckUpdate,
+  onInstallUpdate,
+  onOpenGitHub,
 }: SettingsViewProps) {
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -311,6 +335,132 @@ export function SettingsView({
                 </div>
               )}
             </div>
+          )}
+        </div>
+
+        {/* Updates & GitHub */}
+        <div className="liquid-surface rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <GithubLogo size={17} weight="duotone" className="text-violet-300" />
+              <h2 className="text-sm font-semibold tracking-tight text-white">
+                Updates &amp; About
+              </h2>
+              <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[11px] font-medium text-violet-200">
+                v{appVersion || "0.1.0"}
+              </span>
+            </div>
+
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={() => onOpenGitHub()}
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/90 hover:text-white"
+            >
+              <GithubLogo size={14} weight="bold" />
+              GitHub
+              <ArrowSquareOut size={12} weight="bold" className="text-white/60" />
+            </motion.button>
+          </div>
+
+          <LiquidToggle
+            checked={settings.autoUpdateCheck}
+            onChange={(val) =>
+              onSaveSettings({ ...settings, autoUpdateCheck: val }, true)
+            }
+            label="Automatic update check"
+            description="Checks GitHub latest release cleanly in the background on launch"
+          />
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/[0.06]">
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.97 }}
+              disabled={checkingUpdate || installingUpdate}
+              onClick={onCheckUpdate}
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-4 py-2 text-xs font-semibold text-white/90 disabled:opacity-50"
+            >
+              <ArrowsClockwise
+                size={14}
+                weight="bold"
+                className={checkingUpdate ? "animate-spin text-violet-300" : ""}
+              />
+              {checkingUpdate ? "Checking..." : "Check for Updates"}
+            </motion.button>
+
+            {updateInfo?.updateAvailable && updateInfo.downloadUrl && (
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.97 }}
+                disabled={installingUpdate}
+                onClick={onInstallUpdate}
+                className="flex items-center gap-1.5 rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                <DownloadSimple size={14} weight="bold" />
+                {installingUpdate
+                  ? updateProgress?.stage === "verifying"
+                    ? "Verifying..."
+                    : updateProgress?.stage === "launching"
+                      ? "Launching Installer..."
+                      : `Downloading (${updateProgress?.percent ?? 0}%)`
+                  : `Download & Install v${updateInfo.latestVersion}`}
+              </motion.button>
+            )}
+
+            {updateInfo && !updateInfo.updateAvailable && !checkingUpdate && (
+              <span className="rounded-full bg-emerald-500/20 border border-emerald-400/25 px-3 py-1 text-[11px] font-medium text-emerald-200">
+                Up to date (v{appVersion || updateInfo.currentVersion})
+              </span>
+            )}
+          </div>
+
+          {installingUpdate && updateProgress && (
+            <div className="space-y-1.5">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-400 transition-all duration-150"
+                  style={{ width: `${Math.max(4, updateProgress.percent)}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-white/50">
+                {updateProgress.stage === "verifying"
+                  ? "Verifying installer signature..."
+                  : updateProgress.stage === "launching"
+                    ? "Launching passive installer and restarting Mimora..."
+                    : updateProgress.totalBytes > 0
+                      ? `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB / ${(updateProgress.totalBytes / 1048576).toFixed(1)} MB (${updateProgress.percent}%)`
+                      : `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB downloaded...`}
+              </p>
+            </div>
+          )}
+
+          {updateInfo?.updateAvailable && (
+            <div className="rounded-xl bg-white/[0.04] border border-violet-300/20 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-violet-200">
+                  Release v{updateInfo.latestVersion} available
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpenGitHub(updateInfo.releaseUrl)}
+                  className="text-[11px] font-medium text-violet-300 hover:text-white underline underline-offset-2"
+                >
+                  Release Notes
+                </button>
+              </div>
+              {updateInfo.notes && (
+                <p className="max-h-24 overflow-y-auto whitespace-pre-line text-[11px] leading-relaxed text-white/60">
+                  {updateInfo.notes}
+                </p>
+              )}
+            </div>
+          )}
+
+          {updateError && (
+            <p className="text-[11px] text-amber-200/85">{updateError}</p>
           )}
         </div>
       </div>

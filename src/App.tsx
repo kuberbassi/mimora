@@ -25,14 +25,18 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import {
   addToCollection,
+  checkForUpdate,
   clearRecentHistory,
   copyAndUseGif,
   createCollection,
   deleteCollection,
   deleteGif,
+  downloadAndInstallUpdate,
   exportBackup,
   factoryReset,
+  getAppVersion,
   getBackupInfo,
+  getCachedUpdate,
   getCategoryCounts,
   getFfmpegStatus,
   getSettings,
@@ -40,6 +44,7 @@ import {
   importFromUrl,
   installFfmpeg,
   listCollections,
+  openExternalUrl,
   removeFromCollection,
   renameCollection,
   restoreBackup,
@@ -73,6 +78,8 @@ import type {
   FfmpegStatus,
   GifItem,
   UniverseId,
+  UpdateInfo,
+  UpdateProgress,
   VibeId,
 } from "./types";
 import { VIBES } from "./types";
@@ -112,7 +119,14 @@ export function App() {
     pasteMode: "smart",
     klipyApiKey: "",
     alwaysAnimateGrid: true,
+    autoUpdateCheck: true,
   });
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({
     installed: false,
@@ -225,6 +239,12 @@ export function App() {
         setSettingsLoaded(true);
       })
       .catch(() => setSettingsLoaded(true));
+    getAppVersion().then(setAppVersion).catch(() => {});
+    getCachedUpdate()
+      .then((cached) => {
+        if (cached) setUpdateInfo(cached);
+      })
+      .catch(() => {});
     getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
     refreshBackupInfo();
 
@@ -237,9 +257,22 @@ export function App() {
     const unlistenProgress = listen<FfmpegProgress>("ffmpeg-progress", (ev) => {
       if (ev.payload) setFfmpegProgress(ev.payload);
     });
+    const unlistenUpdateAvailable = listen<UpdateInfo>("update-available", (ev) => {
+      if (ev.payload) {
+        setUpdateInfo(ev.payload);
+        if (ev.payload.updateAvailable) {
+          showToast(`Update v${ev.payload.latestVersion} available in Settings`);
+        }
+      }
+    });
+    const unlistenUpdateProgress = listen<UpdateProgress>("update-progress", (ev) => {
+      if (ev.payload) setUpdateProgress(ev.payload);
+    });
     return () => {
       unlistenSettings.then((fn) => fn());
       unlistenProgress.then((fn) => fn());
+      unlistenUpdateAvailable.then((fn) => fn());
+      unlistenUpdateProgress.then((fn) => fn());
     };
   }, []);
 
@@ -487,6 +520,50 @@ export function App() {
     }
   };
 
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateError(null);
+    try {
+      const info = await checkForUpdate();
+      setUpdateInfo(info);
+      showToast(
+        info.updateAvailable
+          ? `Mimora v${info.latestVersion} is available`
+          : `You are up to date (v${info.currentVersion})`
+      );
+    } catch (e) {
+      const msg = String(e);
+      setUpdateError(msg);
+      showToast(msg);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo || installingUpdate) return;
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress({ stage: "downloading", downloadedBytes: 0, totalBytes: 0, percent: 0 });
+    try {
+      await downloadAndInstallUpdate(updateInfo);
+    } catch (e) {
+      const msg = String(e);
+      setUpdateError(msg);
+      showToast(`Update failed: ${msg}`);
+      setInstallingUpdate(false);
+      setUpdateProgress(null);
+    }
+  };
+
+  const handleOpenGitHub = async (url = "https://github.com/kuberbassi/mimora") => {
+    try {
+      await openExternalUrl(url);
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
   const handleClearRecentHistory = async () => {
     const snapshot = gifsRef.current;
     if (sectionRef.current === "recent") {
@@ -568,7 +645,12 @@ export function App() {
     { id: "recent", label: "Recently Used", icon: <Clock size={16} weight="duotone" /> },
     { id: "collections", label: "Collections", icon: <Stack size={16} weight="duotone" /> },
     { id: "discover", label: "Discover", icon: <Globe size={16} weight="duotone" /> },
-    { id: "settings", label: "Settings", icon: <GearSix size={16} weight="duotone" /> },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: <GearSix size={16} weight="duotone" />,
+      badge: updateInfo?.updateAvailable ? 1 : undefined,
+    },
   ];
 
   const universeTabs: { id: UniverseId; label: string; count: number; icon: React.ReactNode }[] = [
@@ -962,11 +1044,17 @@ export function App() {
             ) : section === "settings" ? (
               <SettingsView
                 settings={settings}
+                appVersion={appVersion}
                 backupInfo={backupInfo}
                 ffmpegStatus={ffmpegStatus}
                 installingFfmpeg={installingFfmpeg}
                 ffmpegProgress={ffmpegProgress}
                 testingKey={testingKey}
+                updateInfo={updateInfo}
+                checkingUpdate={checkingUpdate}
+                installingUpdate={installingUpdate}
+                updateProgress={updateProgress}
+                updateError={updateError}
                 onChangeDraft={setSettings}
                 onSaveSettings={handleSaveSettings}
                 onTestKlipyKey={handleTestKlipyKey}
@@ -974,6 +1062,9 @@ export function App() {
                 onRestoreBackup={handleRestoreBackup}
                 onRequestFactoryReset={() => setConfirmResetOpen(true)}
                 onInstallFfmpeg={handleInstallFfmpeg}
+                onCheckUpdate={handleCheckUpdate}
+                onInstallUpdate={handleInstallUpdate}
+                onOpenGitHub={handleOpenGitHub}
               />
             ) : section === "collections" && collections.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center text-center text-white/60">
