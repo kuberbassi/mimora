@@ -17,14 +17,28 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<(), String> {
+    let shortcut = settings.shortcut.trim().to_string();
+    if shortcut.is_empty() {
+        return Err("Global shortcut cannot be empty".into());
+    }
+    if !matches!(settings.paste_mode.as_str(), "smart" | "link" | "mp4" | "file") {
+        return Err(format!("Unsupported paste mode: {}", settings.paste_mode));
+    }
+    let clean = AppSettings {
+        shortcut,
+        klipy_api_key: settings.klipy_api_key.trim().to_string(),
+        ..settings
+    };
+
     let prev = state.db.get_settings().unwrap_or_default();
-    if let Err(err) = register_shortcut(&app, &settings.shortcut, state.last_target.clone()) {
+    if let Err(err) = register_shortcut(&app, &clean.shortcut, state.last_target.clone()) {
         let _ = register_shortcut(&app, &prev.shortcut, state.last_target.clone());
         return Err(err);
     }
-    state.db.save_settings(&settings)?;
+    state.db.save_settings(&clean)?;
+    crate::update_tray_shortcut(&app, &clean.shortcut);
     state.schedule_auto_backup();
-    let _ = app.emit("settings-changed", settings);
+    let _ = app.emit("settings-changed", clean);
     Ok(())
 }
 
@@ -57,6 +71,7 @@ pub fn restore_backup(
     }
     if let Ok(settings) = state.db.get_settings() {
         let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+        crate::update_tray_shortcut(&app, &settings.shortcut);
         let _ = app.emit("settings-changed", settings);
     }
     state.media_notify.notify_one();
@@ -74,6 +89,7 @@ pub fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), S
     updater::cleanup_updates_dir(&state.app_data_dir);
     let defaults = AppSettings::default();
     let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
+    crate::update_tray_shortcut(&app, &defaults.shortcut);
     let _ = app.emit("settings-changed", defaults);
     Ok(())
 }

@@ -601,6 +601,24 @@ mod tests {
         let pending_with_ff = db.pending_media(16, true).unwrap();
         assert!(!pending_with_ff.iter().any(|j| j.id == klip_id));
 
+        // Strict validation & FTS5 reserved-keyword query safety checks
+        assert!(db.create_collection("   ", "").is_err());
+        assert!(db.rename_collection(&col.id, "   ").is_err());
+        assert!(db
+            .update_gif_metadata(&id_a, "   ", "anime_cartoon", "hype", &[])
+            .is_err());
+        assert!(db
+            .update_gif_metadata(&id_a, "Gojo", "invalid_universe", "hype", &[])
+            .is_err());
+        for keyword in ["not", "OR", "and", "NEAR \"quote\""] {
+            assert!(db
+                .search_gifs(&GifQuery {
+                    query: Some(keyword),
+                    ..Default::default()
+                })
+                .is_ok());
+        }
+
         let _ = fs::remove_dir_all(&tmp);
     }
 }

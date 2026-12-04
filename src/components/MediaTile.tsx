@@ -48,12 +48,6 @@ export const MediaTile = memo(function MediaTile({
   const rawSrc = mediaUrl(item.localPath);
 
   useEffect(() => {
-    if (selected && containerRef.current) {
-      containerRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
-  }, [selected]);
-
-  useEffect(() => {
     return () => {
       const vid = videoRef.current;
       if (vid) {

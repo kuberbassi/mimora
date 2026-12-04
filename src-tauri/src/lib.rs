@@ -28,6 +28,10 @@ use tokio::sync::Notify;
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static PICKER_GEN: AtomicU64 = AtomicU64::new(0);
 static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
+static MAIN_SPAWNING: AtomicBool = AtomicBool::new(false);
+static PICKER_SPAWNING: AtomicBool = AtomicBool::new(false);
+static PICKER_SHOULD_SHOW: AtomicBool = AtomicBool::new(false);
+static PICKER_READY: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub db: Arc<Database>,
@@ -36,6 +40,7 @@ pub struct AppState {
     pub backup_notify: Arc<Notify>,
     pub last_target: Arc<Mutex<ForegroundTarget>>,
     pub latest_update: Arc<Mutex<Option<updater::UpdateInfo>>>,
+    pub tray_picker_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pub http: reqwest::Client,
 }
 
@@ -67,22 +72,67 @@ pub(crate) fn exit_app_cleanly(app: &AppHandle) {
     app.exit(0);
 }
 
+pub(crate) fn update_tray_shortcut(app: &AppHandle, shortcut: &str) {
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(guard) = st.tray_picker_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let label = format!("Quick Picker ({})", shortcut.replace("CommandOrControl", "Ctrl"));
+                let _ = item.set_text(label);
+            }
+        }
+    }
+}
+
 pub(crate) fn open_main_window(app: &AppHandle) {
     MAIN_MINIMIZED.store(false, Ordering::Relaxed);
     if let Some(w) = app.get_webview_window("main") {
-        webview_opt::resume_for_active(&w);
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-        let _ = w.emit("main-minimized", false);
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_c.get_webview_window("main") {
+                webview_opt::resume_for_active(&win);
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+                let _ = win.emit("main-minimized", false);
+            }
+        });
+        let _ = w;
         return;
     }
-    if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "main") {
-        if let Ok(w) = WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
-            let _ = w.show();
-            let _ = w.set_focus();
-        }
+
+    if MAIN_SPAWNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
     }
+
+    let Some(cfg) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+    else {
+        MAIN_SPAWNING.store(false, Ordering::SeqCst);
+        return;
+    };
+
+    // Always build WebviewWindows off the Win32 UI thread so WebView2 COM init cannot deadlock.
+    let app_spawn = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match WebviewWindowBuilder::from_config(&app_spawn, &cfg).and_then(|b| b.build()) {
+            Ok(w) => {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            Err(err) => {
+                logger::error(&format!("Failed to build main window: {err}"));
+            }
+        }
+        MAIN_SPAWNING.store(false, Ordering::SeqCst);
+    });
 }
 
 fn schedule_picker_idle_cleanup(app: AppHandle, gen_id: u64) {
@@ -117,6 +167,8 @@ fn schedule_picker_idle_cleanup(app: AppHandle, gen_id: u64) {
             }
             if let Some(picker) = app_d.get_webview_window("picker") {
                 if !picker.is_visible().unwrap_or(false) {
+                    PICKER_READY.store(false, Ordering::SeqCst);
+                    PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
                     let _ = picker.destroy();
                     webview_opt::trim_process_tree();
                 }
@@ -126,6 +178,7 @@ fn schedule_picker_idle_cleanup(app: AppHandle, gen_id: u64) {
 }
 
 pub(crate) fn hide_picker_window(app: &AppHandle) {
+    PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
     let gen_id = PICKER_GEN.fetch_add(1, Ordering::Relaxed) + 1;
     if let Some(picker) = app.get_webview_window("picker") {
         let _ = picker.emit("picker-closed", ());
@@ -136,15 +189,36 @@ pub(crate) fn hide_picker_window(app: &AppHandle) {
 
 pub(crate) fn dispatch_paste_to_target(app: &AppHandle, target: &ForegroundTarget, auto_paste: bool) {
     hide_picker_window(app);
-    if auto_paste {
+    // Strict rule: never send synthetic Ctrl+V unless a valid non-Mimora target HWND exists.
+    if auto_paste && target.hwnd != 0 {
         let hwnd = target.hwnd;
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(std::time::Duration::from_millis(55));
             clipboard_win::focus(hwnd);
             std::thread::sleep(std::time::Duration::from_millis(45));
             clipboard_win::send_ctrl_v();
         });
     }
+}
+
+pub(crate) fn mark_picker_ready(app: &AppHandle) -> bool {
+    PICKER_READY.store(true, Ordering::SeqCst);
+    PICKER_SPAWNING.store(false, Ordering::SeqCst);
+    let should_show = PICKER_SHOULD_SHOW.load(Ordering::SeqCst);
+    if should_show {
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(picker) = app_c.get_webview_window("picker") {
+                webview_opt::resume_for_active(&picker);
+                let _ = picker.center();
+                let _ = picker.show();
+                let _ = picker.set_focus();
+                let _ = picker.emit("picker-opened", ());
+            }
+        });
+        return true;
+    }
+    false
 }
 
 pub(crate) fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<ForegroundTarget>>) {
@@ -154,16 +228,31 @@ pub(crate) fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<Fore
             hide_picker_window(app);
             return;
         }
+
         PICKER_GEN.fetch_add(1, Ordering::Relaxed);
         let fg = clipboard_win::capture_foreground();
         if let Ok(mut guard) = last_target.lock() {
             *guard = fg;
         }
-        webview_opt::resume_for_active(&picker);
-        let _ = picker.center();
-        let _ = picker.show();
-        let _ = picker.set_focus();
-        let _ = picker.emit("picker-opened", ());
+
+        if !PICKER_READY.load(Ordering::SeqCst) {
+            // Picker WebView is still initializing; toggle desired visibility without exposing blank HWND.
+            let next = !PICKER_SHOULD_SHOW.load(Ordering::SeqCst);
+            PICKER_SHOULD_SHOW.store(next, Ordering::SeqCst);
+            return;
+        }
+
+        PICKER_SHOULD_SHOW.store(true, Ordering::SeqCst);
+        let app_c = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = app_c.get_webview_window("picker") {
+                webview_opt::resume_for_active(&w);
+                let _ = w.center();
+                let _ = w.show();
+                let _ = w.set_focus();
+                let _ = w.emit("picker-opened", ());
+            }
+        });
         return;
     }
 
@@ -172,13 +261,54 @@ pub(crate) fn toggle_picker_window(app: &AppHandle, last_target: &Arc<Mutex<Fore
     if let Ok(mut guard) = last_target.lock() {
         *guard = fg;
     }
-    if let Some(cfg) = app.config().app.windows.iter().find(|w| w.label == "picker") {
-        if let Ok(w) = WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.visible(true).build()) {
-            let _ = w.center();
-            let _ = w.set_focus();
-            let _ = w.emit("picker-opened", ());
-        }
+
+    PICKER_SHOULD_SHOW.store(true, Ordering::SeqCst);
+    PICKER_READY.store(false, Ordering::SeqCst);
+    if PICKER_SPAWNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+        .is_err()
+    {
+        return;
     }
+
+    let Some(cfg) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "picker")
+        .cloned()
+    else {
+        PICKER_SPAWNING.store(false, Ordering::SeqCst);
+        PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
+        return;
+    };
+
+    // Build hidden off the Win32 UI thread and reveal only once React mounts via picker_ready.
+    let app_spawn = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let build_res = WebviewWindowBuilder::from_config(&app_spawn, &cfg)
+            .and_then(|b| b.visible(false).build());
+        if let Err(err) = build_res {
+            logger::error(&format!("Failed to build picker window: {err}"));
+            PICKER_SPAWNING.store(false, Ordering::SeqCst);
+            PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
+            return;
+        }
+
+        tokio::time::sleep(std::time::Duration::from_millis(4000)).await;
+        if !PICKER_READY.load(Ordering::SeqCst) {
+            logger::error("Quick Picker failed to signal ready within 4s; destroying stuck window");
+            PICKER_SPAWNING.store(false, Ordering::SeqCst);
+            PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
+            let app_w = app_spawn.clone();
+            let _ = app_spawn.run_on_main_thread(move || {
+                if let Some(stuck) = app_w.get_webview_window("picker") {
+                    let _ = stuck.destroy();
+                }
+            });
+        }
+    });
 }
 
 pub(crate) fn register_shortcut(
@@ -536,6 +666,7 @@ pub fn run() {
             )?;
 
             let target_c = last_target.clone();
+            let picker_menu_handle = Some(open_picker.clone());
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::new()
                     .icon(icon)
@@ -589,13 +720,26 @@ pub fn run() {
                 backup_notify,
                 last_target,
                 latest_update,
+                tray_picker_item: Mutex::new(picker_menu_handle),
                 http,
             });
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "picker" {
+                if let WindowEvent::Destroyed = event {
+                    PICKER_READY.store(false, Ordering::SeqCst);
+                    PICKER_SPAWNING.store(false, Ordering::SeqCst);
+                    PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
+                }
+                return;
+            }
             if window.label() == "main" {
                 match event {
+                    WindowEvent::Destroyed => {
+                        MAIN_MINIMIZED.store(false, Ordering::Relaxed);
+                        MAIN_SPAWNING.store(false, Ordering::SeqCst);
+                    }
                     WindowEvent::CloseRequested { .. } => {
                         MAIN_MINIMIZED.store(false, Ordering::Relaxed);
                         let app = window.app_handle().clone();
@@ -674,6 +818,7 @@ pub fn run() {
             commands::media_cmds::prepare_drag_file,
             commands::media_cmds::hide_picker,
             commands::media_cmds::show_picker,
+            commands::media_cmds::picker_ready,
             commands::media_cmds::match_owned_urls,
             commands::media_cmds::search_klipy_gifs,
             commands::media_cmds::star_klipy_gif,

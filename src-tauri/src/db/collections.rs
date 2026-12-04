@@ -28,18 +28,23 @@ impl Database {
     }
 
     pub fn create_collection(&self, name: &str, description: &str) -> Result<Collection, String> {
+        let clean_name: String = name.trim().chars().take(80).collect();
+        if clean_name.is_empty() {
+            return Err("Collection name cannot be empty".into());
+        }
+        let clean_desc: String = description.trim().chars().take(240).collect();
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
         let id = Uuid::new_v4().to_string();
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "INSERT INTO collections (id, name, description, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, name, description, now],
+            params![id, clean_name, clean_desc, now],
         )
         .map_err(|e| e.to_string())?;
         Ok(Collection {
             id,
-            name: name.into(),
-            description: description.into(),
+            name: clean_name,
+            description: clean_desc,
             item_count: 0,
             created_at: now,
         })
@@ -66,12 +71,20 @@ impl Database {
     }
 
     pub fn rename_collection(&self, collection_id: &str, name: &str) -> Result<(), String> {
+        let clean_name: String = name.trim().chars().take(80).collect();
+        if clean_name.is_empty() {
+            return Err("Collection name cannot be empty".into());
+        }
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
-        conn.execute(
-            "UPDATE collections SET name = ?1 WHERE id = ?2",
-            params![name.trim(), collection_id],
-        )
-        .map_err(|e| e.to_string())?;
+        let changed = conn
+            .execute(
+                "UPDATE collections SET name = ?1 WHERE id = ?2",
+                params![clean_name, collection_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changed == 0 {
+            return Err("Collection not found".into());
+        }
         Ok(())
     }
 

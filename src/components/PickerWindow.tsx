@@ -21,6 +21,7 @@ import {
   copyAndUseGif,
   getSettings,
   hidePicker,
+  pickerReady,
   searchGifs,
   setFavorite,
   useKlipyGif,
@@ -150,6 +151,16 @@ export function PickerWindow() {
 
   useEffect(() => {
     const pickerWin = getCurrentWindow();
+    pickerReady()
+      .then((shouldOpen) => {
+        if (shouldOpen) {
+          setIsOpen(true);
+          setSelectedIdx(0);
+          setTimeout(() => inputRef.current?.focus(), 30);
+        }
+      })
+      .catch(() => {});
+
     pickerWin
       .isVisible()
       .then((visible) => {
@@ -289,6 +300,7 @@ export function PickerWindow() {
       e.preventDefault();
       setSelectedIdx((i) => Math.max(0, i - 4));
     } else if (e.key === "Enter") {
+      if ((e.target as HTMLElement)?.tagName === "BUTTON") return;
       e.preventDefault();
       if (scope === "discover") {
         const picked = klipy.results[selectedIdx];
@@ -332,9 +344,9 @@ export function PickerWindow() {
   return (
     <div onKeyDown={handleKeyDown} className="h-screen w-screen select-none overflow-hidden bg-transparent">
       <motion.div
-        initial={{ opacity: 0, scale: 0.96, y: -6 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ type: "spring", stiffness: 460, damping: 32 }}
+        initial={{ opacity: 1, scale: 0.985 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ type: "spring", stiffness: 500, damping: 34 }}
         className="liquid-shell flex h-full w-full flex-col overflow-hidden rounded-[26px]"
       >
         <div

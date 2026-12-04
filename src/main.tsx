@@ -11,7 +11,7 @@ const isPicker = window.location.hash.includes("picker");
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <MotionConfig reducedMotion="user">
-      <ErrorBoundary>
+      <ErrorBoundary fullScreen>
         {isPicker ? <PickerWindow /> : <App />}
       </ErrorBoundary>
     </MotionConfig>

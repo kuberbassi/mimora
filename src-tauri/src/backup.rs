@@ -318,7 +318,8 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                             .file_name()
                             .and_then(|n| n.to_str())
                             .unwrap_or(&g.filename)
-                            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_");
+                            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
+                            .replace("..", "_");
                         let id_prefix = &g.id[..8.min(g.id.len())];
                         let dest = restored_dir.join(format!("{}_{}", id_prefix, clean_name));
                         if let Ok(mut out_f) = File::create(&dest) {

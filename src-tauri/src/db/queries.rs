@@ -354,16 +354,34 @@ impl Database {
         primary_vibe: &str,
         tags: &[String],
     ) -> Result<(), String> {
+        let clean_title: String = title.trim().chars().take(160).collect();
+        if clean_title.is_empty() {
+            return Err("Reaction title cannot be empty".into());
+        }
+        if !matches!(universe, "anime_cartoon" | "live_meme") {
+            return Err(format!("Unsupported category universe: {universe}"));
+        }
+        if !matches!(
+            primary_vibe,
+            "laugh" | "hype" | "shade" | "shock" | "sad" | "love" | "reply" | "relatable" | "general"
+        ) {
+            return Err(format!("Unsupported vibe: {primary_vibe}"));
+        }
+
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-        tx.execute(
-            "UPDATE gifs SET title = ?1, universe = ?2, primary_vibe = ?3 WHERE id = ?4",
-            params![title, universe, primary_vibe, gif_id],
-        )
-        .map_err(|e| e.to_string())?;
+        let updated = tx
+            .execute(
+                "UPDATE gifs SET title = ?1, universe = ?2, primary_vibe = ?3 WHERE id = ?4",
+                params![clean_title, universe, primary_vibe, gif_id],
+            )
+            .map_err(|e| e.to_string())?;
+        if updated == 0 {
+            return Err("Reaction not found".into());
+        }
         tx.execute("DELETE FROM gif_tags WHERE gif_id = ?1", params![gif_id])
             .map_err(|e| e.to_string())?;
-        for tag in tags {
+        for tag in tags.iter().take(40) {
             attach_tag(&tx, gif_id, tag)?;
         }
         sync_fts_row(&tx, gif_id)?;

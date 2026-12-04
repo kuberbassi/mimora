@@ -46,7 +46,8 @@ mod imp {
     };
     use windows::Win32::UI::Shell::DROPFILES;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
+        GetClassNameW, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+        SetForegroundWindow,
     };
 
     fn set_clipboard(format: u32, payload: &[u8]) -> Result<(), String> {
@@ -106,18 +107,44 @@ mod imp {
         set_clipboard(CF_UNICODETEXT.0 as u32, &bytes)
     }
 
+    pub(super) fn is_ignored_shell_class(class_name: &str) -> bool {
+        matches!(
+            class_name,
+            "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlContent"
+                | "Progman"
+                | "WorkerW"
+                | "#32768"
+        )
+    }
+
     pub fn capture_foreground() -> ForegroundTarget {
         unsafe {
             let hwnd = GetForegroundWindow();
             if hwnd.0.is_null() {
                 return ForegroundTarget::default();
             }
+
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            // Never capture Mimora itself as an auto-paste target.
+            if pid == 0 || pid == std::process::id() {
+                return ForegroundTarget::default();
+            }
+
+            let mut class_buf = [0u16; 128];
+            let cn = GetClassNameW(hwnd, &mut class_buf);
+            let class_name = String::from_utf16_lossy(&class_buf[..cn.max(0) as usize]);
+            if is_ignored_shell_class(&class_name) {
+                return ForegroundTarget::default();
+            }
+
             let mut title_buf = [0u16; 512];
             let n = GetWindowTextW(hwnd, &mut title_buf);
             let title = String::from_utf16_lossy(&title_buf[..n.max(0) as usize]);
 
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
             let mut process = String::new();
             if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 let mut buf = [0u16; 1024];
@@ -127,6 +154,9 @@ mod imp {
                     process = full.rsplit('\\').next().unwrap_or_default().to_string();
                 }
                 let _ = CloseHandle(h);
+            }
+            if process.eq_ignore_ascii_case("mimora.exe") {
+                return ForegroundTarget::default();
             }
             ForegroundTarget { hwnd: hwnd.0 as isize, process, title }
         }
@@ -206,5 +236,13 @@ mod tests {
         };
         assert!(wa.is_whatsapp_or_telegram());
         assert!(!wa.is_discord());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ignored_shell_window_classes_exclude_taskbar_and_desktop() {
+        assert!(imp::is_ignored_shell_class("Shell_TrayWnd"));
+        assert!(imp::is_ignored_shell_class("NotifyIconOverflowWindow"));
+        assert!(!imp::is_ignored_shell_class("Chrome_WidgetWin_1"));
     }
 }

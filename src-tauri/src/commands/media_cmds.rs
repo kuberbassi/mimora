@@ -22,8 +22,15 @@ pub async fn import_folder(
     folder_path: String,
     copy_to_library: Option<bool>,
 ) -> Result<ImportSummary, String> {
-    let dir = PathBuf::from(&folder_path);
-    if !copy_to_library.unwrap_or(false) && dir.is_dir() {
+    let trimmed = folder_path.trim();
+    if trimmed.is_empty() {
+        return Err("Folder path cannot be empty".into());
+    }
+    let dir = PathBuf::from(trimmed);
+    if !dir.is_dir() {
+        return Err("Selected folder does not exist".into());
+    }
+    if !copy_to_library.unwrap_or(false) {
         let _ = app.asset_protocol_scope().allow_directory(&dir, true);
     }
     let db = state.db.clone();
@@ -62,11 +69,14 @@ pub fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Resu
     for p in file_paths {
         match state
             .db
-            .import_single_file(&PathBuf::from(p), true, None, None, None, &[])
+            .import_single_file(&PathBuf::from(&p), true, None, None, None, &[])
         {
             Ok((_, true)) => summary.imported += 1,
             Ok((_, false)) => summary.duplicates += 1,
-            Err(_) => summary.failed += 1,
+            Err(err) => {
+                logger::warn(&format!("Failed to import file '{p}': {err}"));
+                summary.failed += 1;
+            }
         }
     }
     state.media_notify.notify_one();
@@ -243,9 +253,14 @@ pub fn hide_picker(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn show_picker(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+pub async fn show_picker(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     toggle_picker_window(&app, &state.last_target);
     Ok(())
+}
+
+#[tauri::command]
+pub fn picker_ready(app: AppHandle) -> Result<bool, String> {
+    Ok(crate::mark_picker_ready(&app))
 }
 
 #[tauri::command]

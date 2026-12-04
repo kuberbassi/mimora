@@ -107,6 +107,10 @@ export async function showPicker(): Promise<void> {
   return invoke("show_picker");
 }
 
+export async function pickerReady(): Promise<boolean> {
+  return invoke("picker_ready");
+}
+
 export async function listCollections(): Promise<Collection[]> {
   return invoke("list_collections");
 }

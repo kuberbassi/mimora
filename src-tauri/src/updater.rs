@@ -188,6 +188,12 @@ pub async fn check_for_update(
     })
 }
 
+fn is_allowed_release_download_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    trimmed.starts_with("https://github.com/kuberbassi/mimora/releases/download/")
+        || trimmed.starts_with("https://objects.githubusercontent.com/")
+}
+
 pub async fn download_installer(
     app: &AppHandle,
     app_data_dir: &Path,
@@ -197,8 +203,11 @@ pub async fn download_installer(
     let url = info
         .download_url
         .as_deref()
-        .filter(|u| u.starts_with("https://"))
-        .ok_or_else(|| "No Windows installer download URL available for this release".to_string())?;
+        .filter(|u| is_allowed_release_download_url(u))
+        .ok_or_else(|| {
+            "Release download URL is missing or points outside the official Mimora GitHub repository"
+                .to_string()
+        })?;
 
     let asset_name = info
         .asset_name
@@ -390,5 +399,19 @@ mod tests {
         assert_eq!(picked.0, "Mimora_0.2.0_x64-setup.exe");
         assert_eq!(picked.2, 4_200_000);
         assert_eq!(picked.3.as_deref(), Some("abcdef123456"));
+    }
+
+    #[test]
+    fn release_download_url_policy_rejects_untrusted_origins() {
+        assert!(is_allowed_release_download_url(
+            "https://github.com/kuberbassi/mimora/releases/download/v0.2.0/Mimora_0.2.0_x64-setup.exe"
+        ));
+        assert!(is_allowed_release_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/123"
+        ));
+        assert!(!is_allowed_release_download_url("https://evil.example.com/setup.exe"));
+        assert!(!is_allowed_release_download_url(
+            "http://github.com/kuberbassi/mimora/releases/download/v0.2.0/Mimora.exe"
+        ));
     }
 }
