@@ -55,6 +55,7 @@ import { CollectionsBar } from "./components/CollectionsBar";
 import { DiscoverView } from "./components/DiscoverView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MediaTile } from "./components/MediaTile";
+import { MoodFilterBar } from "./components/MoodFilterBar";
 import {
   EditReactionModal,
   FactoryResetModal,
@@ -63,7 +64,6 @@ import {
 import { SettingsView } from "./components/SettingsView";
 import { formatShortcutTokens } from "./components/ShortcutRecorder";
 import { TriageView } from "./components/TriageView";
-import { VibeIcon } from "./components/VibeIcon";
 import { VirtualMediaGrid } from "./components/VirtualMediaGrid";
 import { useUpdater } from "./hooks/useUpdater";
 import type {
@@ -77,7 +77,6 @@ import type {
   UniverseId,
   VibeId,
 } from "./types";
-import { VIBES } from "./types";
 
 type NavSection =
   | "all"
@@ -805,55 +804,12 @@ export function App() {
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1.5 overflow-x-auto px-1 py-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedVibe("all")}
-                    className={`relative shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                      selectedVibe === "all"
-                        ? "text-white"
-                        : "text-white/60 hover:bg-white/[0.07] hover:text-white"
-                    }`}
-                  >
-                    {selectedVibe === "all" && (
-                      <motion.span
-                        layoutId="main-vibe-pill"
-                        transition={{ type: "spring", stiffness: 460, damping: 32 }}
-                        className="absolute inset-0 rounded-full liquid-pill-active"
-                      />
-                    )}
-                    <span className="relative z-10">All Vibes</span>
-                  </button>
-                  {VIBES.map((v) => {
-                    const active = selectedVibe === v.id;
-                    const cnt = countForVibe(v.id);
-                    return (
-                      <button
-                        key={v.id}
-                        type="button"
-                        onClick={() => setSelectedVibe(v.id)}
-                        className={`relative shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                          active
-                            ? "text-white"
-                            : "text-white/60 hover:bg-white/[0.07] hover:text-white"
-                        }`}
-                      >
-                        {active && (
-                          <motion.span
-                            layoutId="main-vibe-pill"
-                            transition={{ type: "spring", stiffness: 460, damping: 32 }}
-                            className="absolute inset-0 rounded-full liquid-pill-active"
-                          />
-                        )}
-                        <span className="relative z-10 flex items-center gap-1.5">
-                          <VibeIcon vibe={v.id} size={13} weight="duotone" />
-                          {v.label}
-                          <span className="text-[10px] opacity-65">{cnt}</span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <MoodFilterBar
+                  value={selectedVibe}
+                  onChange={setSelectedVibe}
+                  layoutId="main-vibe-pill"
+                  countForVibe={countForVibe}
+                />
               </div>
             )}
 

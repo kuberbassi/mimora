@@ -436,7 +436,7 @@ pub fn factory_reset(db: &Database) -> Result<(), String> {
             DELETE FROM favorites;
             DELETE FROM gifs;
             DELETE FROM settings;
-            INSERT INTO settings (key, value) VALUES ('logic_version', '4');
+            INSERT INTO settings (key, value) VALUES ('logic_version', '5');
             ",
         )
         .map_err(|e| e.to_string())?;

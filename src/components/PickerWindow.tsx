@@ -35,10 +35,9 @@ import type {
   UniverseId,
   VibeId,
 } from "../types";
-import { VIBES } from "../types";
 import { FlushableGifImg } from "./FlushableGifImg";
 import { MediaTile } from "./MediaTile";
-import { VibeIcon } from "./VibeIcon";
+import { MoodFilterBar } from "./MoodFilterBar";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
 type QuickScope = "all" | "local" | "favorites" | "recent" | "discover";
@@ -465,53 +464,11 @@ export function PickerWindow() {
           </div>
 
           {isCategoryScope && (
-            <div className="flex items-center gap-1.5 overflow-x-auto px-1 py-1">
-              <button
-                type="button"
-                onClick={() => setVibe("all")}
-                className={`relative shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                  vibe === "all"
-                    ? "text-white"
-                    : "text-white/60 hover:bg-white/[0.08] hover:text-white"
-                }`}
-              >
-                {vibe === "all" && (
-                  <motion.span
-                    layoutId="picker-vibe-pill"
-                    transition={{ type: "spring", stiffness: 480, damping: 32 }}
-                    className="absolute inset-0 rounded-full liquid-pill-active"
-                  />
-                )}
-                <span className="relative z-10">All Vibes</span>
-              </button>
-              {VIBES.map((v) => {
-                const active = vibe === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setVibe(v.id)}
-                    className={`relative shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                      active
-                        ? "text-white"
-                        : "text-white/60 hover:bg-white/[0.08] hover:text-white"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="picker-vibe-pill"
-                        transition={{ type: "spring", stiffness: 480, damping: 32 }}
-                        className="absolute inset-0 rounded-full liquid-pill-active"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1">
-                      <VibeIcon vibe={v.id} size={12} weight="duotone" />
-                      {v.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <MoodFilterBar
+              value={vibe}
+              onChange={setVibe}
+              layoutId="picker-vibe-pill"
+            />
           )}
         </div>
 

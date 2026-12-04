@@ -62,17 +62,16 @@ describe("TriageView", () => {
     // Percent-encoded filenames render decoded cleanly
     expect(screen.getByText("フリーザ.gif")).toBeInTheDocument();
 
-    // Selecting Anime and Me IRL must stage without prematurely saving
+    // Selecting Anime and Tired must stage without prematurely saving
     fireEvent.click(screen.getByText("Anime & Cartoons"));
+    fireEvent.click(screen.getByText("Tired"));
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    // Pressing 1 stages Laugh cleanly; clicking Me IRL stages me_irl
+    fireEvent.keyDown(window, { key: "1" });
+    expect(mockUpdate).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByText("Me IRL"));
-    expect(mockUpdate).not.toHaveBeenCalled();
-
-    // Pressing 9 stages General cleanly
-    fireEvent.keyDown(window, { key: "9" });
-    expect(mockUpdate).not.toHaveBeenCalled();
-
-    // Switch back to Me IRL and confirm
-    fireEvent.keyDown(window, { key: "8" });
     fireEvent.click(screen.getByText("Confirm & Next (Enter)"));
 
     await waitFor(() => {

@@ -314,12 +314,12 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
               </div>
             </div>
 
-            {/* 1-9 Selectable Vibes (incl. Me IRL & General) */}
+            {/* Selectable Moods */}
             <div>
               <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
-                Choose Vibe (press 1 to 9, then Confirm)
+                Choose Mood (press 1-9 or click, then Confirm)
               </span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {VIBES.map((v, idx) => {
                   const selected = vibeDraft === v.id;
                   return (
@@ -329,19 +329,23 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
                       whileHover={{ scale: 1.02 }}
                       whileTap={{ scale: 0.97 }}
                       onClick={() => setVibeDraft(v.id)}
-                      className={`flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs font-medium transition-colors ${
+                      className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
                         selected
                           ? "liquid-pill-active text-white"
                           : "liquid-pill text-white/85 hover:text-white"
                       }`}
                     >
-                      <span className="flex items-center gap-2">
-                        <VibeIcon vibe={v.id} size={15} weight="duotone" />
-                        {v.label}
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className={selected ? "text-white" : v.accentClass}>
+                          <VibeIcon vibe={v.id} size={14} weight="duotone" />
+                        </span>
+                        <span className="truncate">{v.label}</span>
                       </span>
-                      <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 border border-white/10">
-                        {idx + 1}
-                      </kbd>
+                      {idx < 9 && (
+                        <kbd className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-violet-200 border border-white/10 shrink-0">
+                          {idx + 1}
+                        </kbd>
+                      )}
                     </motion.button>
                   );
                 })}

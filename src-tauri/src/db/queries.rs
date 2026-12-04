@@ -363,7 +363,19 @@ impl Database {
         }
         if !matches!(
             primary_vibe,
-            "laugh" | "hype" | "shade" | "shock" | "sad" | "love" | "reply" | "relatable" | "general"
+            "laugh"
+                | "fun"
+                | "hype"
+                | "love"
+                | "rage"
+                | "shock"
+                | "sarcasm"
+                | "serious"
+                | "tired"
+                | "sad"
+                | "reply"
+                | "me_irl"
+                | "general"
         ) {
             return Err(format!("Unsupported vibe: {primary_vibe}"));
         }

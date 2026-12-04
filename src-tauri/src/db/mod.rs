@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const LOGIC_VERSION: &str = "4";
+const LOGIC_VERSION: &str = "5";
 const CURRENT_SCHEMA_VERSION: i64 = 2;
 pub(super) const SIDECAR: &str = "mimora-sources.json";
 pub(super) const TAG_SEP: char = '\u{1f}';
@@ -238,17 +238,26 @@ impl Database {
         }
 
         let mut stmt = conn
-            .prepare("SELECT id, filename, source_url FROM gifs")
+            .prepare(
+                "SELECT g.id, g.filename, g.source_url, g.title,
+                        COALESCE((SELECT GROUP_CONCAT(t.name, ' ') FROM gif_tags gt JOIN tags t ON t.id = gt.tag_id WHERE gt.gif_id = g.id), '')
+                 FROM gifs g",
+            )
             .map_err(|e| e.to_string())?;
-        let rows: Vec<(String, String, Option<String>)> = stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let rows: Vec<(String, String, Option<String>, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
             .map_err(|e| e.to_string())?
             .filter_map(|r| r.ok())
             .collect();
         drop(stmt);
 
+        const OLD_VIBE_TAGS: &[&str] = &[
+            "laugh", "fun", "hype", "love", "rage", "shock", "sarcasm", "serious", "tired",
+            "sad", "reply", "me_irl", "general", "shade", "relatable",
+        ];
+
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-        for (id, filename, source_url) in rows {
+        for (id, filename, source_url, current_title, raw_tags) in rows {
             let mut src = source_url;
             if src.as_deref().and_then(TenorRef::parse).is_none() {
                 if let Some(stem_tref) = TenorRef::parse(&format!("https://media.tenor.com/{}", filename)) {
@@ -256,7 +265,17 @@ impl Database {
                 }
             }
             let tenor = src.as_deref().and_then(TenorRef::parse);
-            let classified = classify_and_tag(&filename, &[]);
+            let preserved_tags: Vec<String> = raw_tags
+                .split_whitespace()
+                .filter(|t| !OLD_VIBE_TAGS.contains(t))
+                .map(|t| t.to_string())
+                .collect();
+            let classified = classify_and_tag(&filename, &preserved_tags);
+            let final_title = if current_title.trim().is_empty() {
+                classified.clean_title
+            } else {
+                current_title
+            };
             tx.execute(
                 "UPDATE gifs SET
                     title = ?1,
@@ -265,11 +284,10 @@ impl Database {
                     source_url = ?4,
                     source_provider = COALESCE(?5, source_provider),
                     source_id = COALESCE(?6, source_id),
-                    share_url = COALESCE(?7, share_url),
-                    media_state = 0
+                    share_url = COALESCE(?7, share_url)
                  WHERE id = ?8",
                 params![
-                    classified.clean_title,
+                    final_title,
                     classified.universe,
                     classified.primary_vibe,
                     src,
@@ -281,8 +299,14 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
 
-            tx.execute("DELETE FROM gif_tags WHERE gif_id = ?1", params![id])
-                .map_err(|e| e.to_string())?;
+            // Refresh mood/universe tags while keeping custom & provider tags intact
+            tx.execute(
+                "DELETE FROM gif_tags WHERE gif_id = ?1 AND tag_id IN (
+                    SELECT id FROM tags WHERE name IN ('laugh','fun','hype','love','rage','shock','sarcasm','serious','tired','sad','reply','me_irl','general','shade','relatable')
+                 )",
+                params![id],
+            )
+            .map_err(|e| e.to_string())?;
             for tag in classified.auto_tags {
                 attach_tag(&tx, &id, &tag)?;
             }

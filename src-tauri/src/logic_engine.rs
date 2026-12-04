@@ -18,17 +18,35 @@ const NOISE_TOKENS: &[&str] = &[
 const ANIME_TOKENS: &[&str] = &[
     "anime", "manga", "cartoon", "cartoons", "animated", "animation", "vtuber", "vt", "ciri",
     "goku", "vegeta", "broly", "gogeta", "frieza", "gohan", "piccolo", "jiren", "dbz",
-    "kamehameha", "saiyan", "ssbk", "ssbe", "hazbin", "alastor", "pochita", "denji", "makima",
-    "csm", "oshi", "onk", "akane", "kurokawa", "hoshino", "arima", "kamiki", "samejima",
-    "jujutsu", "kaisen", "gojo", "sukuna", "megumi", "nobara", "sakamoto", "dandadan", "okarun",
-    "ayanokoji", "kiyotaka", "tougen", "ichinose", "maomao", "nazuna", "nanakusa", "frieren",
-    "mha", "afo", "toga", "deku", "bakugo", "izuku", "anya", "forger", "loid", "pokemon",
-    "pikachu", "ketchum", "omniverse", "vilgax", "beyblade", "boboiboy", "mechabot", "miraculous",
-    "ladybug", "gudetama", "minions", "minion", "funkin", "fnf", "selever", "mordecai", "rigby",
-    "spongebob", "naruto", "sasuke", "luffy", "zoro", "tanjiro", "nezuko", "amogus", "wuwa",
-    "augusta", "boothill", "rumi", "huntrix", "jojo", "shinchan", "doraemon", "simpsons",
-    "shrek", "garfield", "peppa", "papazola", "fireforce", "touhou", "haruhi", "suzumiya",
-    "cyborg", "ironmouse", "uzi", "フリーザ", "推しの子",
+    "kamehameha", "saiyan", "ssbk", "ssbe", "ssb", "beerus", "hazbin", "alastor", "pochita",
+    "denji", "makima", "reze", "csm", "oshi", "onk", "akane", "kurokawa", "hoshino", "arima",
+    "kamiki", "samejima", "jujutsu", "kaisen", "gojo", "sukuna", "megumi", "nobara", "yuji",
+    "choso", "sakamoto", "dandadan", "okarun", "momo", "ayase", "ayanokoji", "kiyotaka",
+    "tougen", "ichinose", "maomao", "jinshi", "nazuna", "nanakusa", "frieren", "fern", "mha",
+    "afo", "toga", "deku", "bakugo", "izuku", "anya", "forger", "loid", "pokemon", "pikachu",
+    "ketchum", "charizard", "dragonite", "tandemaus", "snorlax", "omniverse", "vilgax",
+    "beyblade", "boboiboy", "mechabot", "miraculous", "ladybug", "gudetama", "minions",
+    "minion", "funkin", "fnf", "selever", "whitty", "sarvente", "tankman", "mordecai", "rigby",
+    "spongebob", "patrick", "naruto", "sasuke", "madara", "orochimaru", "luffy", "zoro",
+    "tanjiro", "nezuko", "zenitsu", "amogus", "wuwa", "augusta", "boothill", "rumi", "huntrix",
+    "jojo", "jotaro", "dio", "giorno", "bucciarati", "pucci", "shinchan", "doraemon",
+    "simpsons", "shrek", "garfield", "peppa", "papazola", "fireforce", "touhou", "haruhi",
+    "suzumiya", "cyborg", "ironmouse", "uzi", "umaru", "himouto", "konata", "bocchi", "nijika",
+    "hitori", "hiroi", "ryo", "neferpitou", "hisoka", "leorio", "killua", "chrollo", "kurapika",
+    "hxh", "cheng", "xiaoshi", "guang", "edward", "alphonse", "elric", "fmab", "winry",
+    "bendy", "cuphead", "mugman", "sans", "frisk", "undertale", "hololive", "gigi", "murin",
+    "pekora", "ado", "overlord", "ainz", "albedo", "demiurge", "gachiakuta", "riyo", "diablo",
+    "rimuru", "shuna", "tensura", "slime", "taiga", "toradora", "sakuta", "marin", "kitagawa",
+    "renge", "miyauchi", "iruma", "suzuki", "mikey", "lelouch", "ryuk", "subaru", "felix",
+    "rem", "ram", "kanna", "chibi", "neko", "catgirl", "garnet", "gumball", "darwin", "johnny",
+    "dukey", "thorfinn", "vinland", "guts", "berserk", "nagi", "isagi", "klein", "moretti",
+    "scott", "pilgrim", "kirito", "rikka", "chuunibyou", "kaguya", "shinji", "evangelion",
+    "miku", "hatsune", "chino", "gochiusa", "sagiri", "botan", "kagerou", "bandori", "mob",
+    "shigeo", "asta", "nero", "yami", "liebe", "puppycat", "chillet", "palworld", "cerberus",
+    "helltaker", "mcqueen", "mater", "tmnt", "michelangelo", "leonardo", "raphael", "elsa",
+    "hades", "hercules", "dante", "arlecchino", "nadeshiko", "mahiru", "kotaro", "zenigata",
+    "lupin", "elizabeth", "gintama", "invincible", "david", "martinez", "edgerunners",
+    "cyberpunk", "rebecca", "kda", "akali", "フリーザ", "推しの子",
 ];
 
 // Multi-word phrases matched against space-joined tokens.
@@ -38,103 +56,179 @@ const ANIME_PHRASES: &[&str] = &[
     "brawl stars", "among us", "friday night funkin", "poppy playtime", "dress up darling",
     "apothecary diaries", "classroom elite", "hazbin hotel", "oshi no ko", "sakamoto days",
     "tom jerry", "aoi todo", "radio demon", "taro sakamoto", "tougen anki", "teen titans",
-    "demon slayer", "call night", "chill guy",
+    "demon slayer", "call night", "chill guy", "bocchi rock", "lucky star", "link click",
+    "hunter x hunter", "tokyo revengers", "code geass", "death note", "re zero",
+    "non non biyori", "steven universe", "lord mysteries", "girls last tour", "total drama",
+    "sword art online", "bunny girl", "dragon maid", "blue lock", "yuru yuri", "yuru camp",
+    "vinland saga", "black clover", "yu yu hakusho", "devil may cry",
 ];
 
 #[derive(Clone, Copy)]
 struct VibeRule {
     id: &'static str,
+    primary_words: &'static [&'static str],
     words: &'static [&'static str],
 }
 
 const VIBE_RULES: &[VibeRule] = &[
     VibeRule {
+        id: "tired",
+        primary_words: &[
+            "tired", "exhausted", "sleep", "sleeping", "sleepy", "nap", "napping", "yawn",
+            "yawning", "bored", "lazy", "deflated", "eyebags", "burnout", "drowsy", "slobber",
+            "slump", "drained", "weary", "collapsed", "fatigue", "dozing", "snooze", "slumber",
+        ],
+        words: &[
+            "bed", "snorlax", "gudetama", "blanket", "futon", "pillow", "passed", "overtime",
+            "zoning", "waking",
+        ],
+    },
+    VibeRule {
+        id: "rage",
+        primary_words: &[
+            "rage", "angry", "mad", "furious", "fury", "pissed", "fuming", "yell", "yelling",
+            "tantrum", "baka", "gritting", "annoyed", "seething", "wrath", "smack", "slam",
+            "punch", "punching", "berserk", "raging", "agitated", "triggered", "revenge",
+            "glaring", "shouting", "hate", "violent", "violence", "bonk", "puffed",
+        ],
+        words: &["destroy", "bite", "biting", "snap"],
+    },
+    VibeRule {
+        id: "sad",
+        primary_words: &[
+            "sad", "cry", "crying", "tears", "rip", "pain", "oof", "depressed", "depression",
+            "lonely", "broken", "heartbreak", "despair", "disappointed", "sigh", "sob",
+            "sobbing", "hurt", "sorry", "defeat", "worried", "frown", "traumatized", "teary",
+            "grief", "miserable", "hopeless",
+        ],
+        words: &["violin", "lose", "loser", "rain", "quit", "comforting", "alone", "brkar"],
+    },
+    VibeRule {
         id: "laugh",
-        words: &[
+        primary_words: &[
             "lol", "lmao", "lmfao", "rofl", "haha", "hehe", "kek", "laugh", "laughing", "wheeze",
-            "cackle", "giggle", "funny", "comedy", "meme", "hilarious", "dead", "chuckle",
-            "snicker", "risitas", "pepe", "troll", "joke", "silly", "carryminati", "carry",
-            "minati", "ajey", "nagar", "kapil", "sharma", "bassi", "ashish", "chanchalani",
-            "golmaal", "sanjay", "mishra", "babbulicious", "babbu", "auauau", "hee", "grrr",
+            "cackle", "giggle", "comedy", "hilarious", "chuckle", "snicker", "risitas", "pepe",
+            "joke", "derp", "tehehehe", "xd", "humorous",
         ],
-    },
-    VibeRule {
-        id: "hype",
         words: &[
-            "hype", "pog", "poggers", "letsgo", "win", "winning", "victory", "celebrate",
-            "celebration", "party", "dance", "dancing", "vibe", "vibing", "clutch", "goat", "chad",
-            "gigachad", "sigma", "fire", "lit", "epic", "confetti", "cheering", "cheer", "excited",
-            "boom", "flex", "aura", "peak", "cinema", "absolute", "kamehameha", "gogeta", "broly",
-            "saiyan", "goku", "vegeta", "jiren", "ultra", "ssbk", "ssbe", "jhakaas", "dhurandhar",
-            "akshaye", "khanna", "bruno", "mars", "magic", "michael", "jackson", "blackpink",
-            "jump", "kpop", "davie504", "davie", "slap", "bass", "bmw", "rev", "badass",
-            "diljit", "dosanjh", "badshah", "bohemia", "gojo", "todo", "haruhi", "gangnam",
-            "psy", "boboiboy", "omniverse", "beyblade", "tougen", "shiki", "tanjiro", "slayer",
-        ],
-    },
-    VibeRule {
-        id: "sarcasm",
-        words: &[
-            "sarcasm", "sarcastic", "side", "sideeye", "sus", "suspicious", "doubt", "clown",
-            "bruh", "eyeroll", "really", "sure", "cap", "nocap", "facepalm", "smh", "cringe",
-            "awkward", "stare", "blink", "judging", "judge", "uno", "reverse", "smug", "cope",
-            "seethe", "ratio", "mid", "nervous", "sweat", "bored", "glasses", "adjusting",
-            "ayanokoji", "kiyotaka", "amogus", "among", "smirk", "mistake", "spelling", "tone",
-            "brains", "bateman", "patrick", "shady", "chill", "sakamoto", "chewing", "tuf",
-            "annoying", "orange", "madisynn",
+            "dead", "carryminati", "carry", "minati", "ajey", "nagar", "kapil", "sharma", "bassi",
+            "ashish", "chanchalani", "golmaal", "sanjay", "mishra", "babbulicious", "babbu",
+            "auauau", "jethalal", "paresh", "rawal", "salman", "akshay", "arshad",
         ],
     },
     VibeRule {
         id: "shock",
+        primary_words: &[
+            "shock", "shocked", "wtf", "omg", "panik", "panic", "explode", "scream", "screaming",
+            "confused", "confusion", "nani", "surprised", "surprise", "gasp", "gasping", "jaw",
+            "mindblown", "crazy", "insane", "chaotic", "chaos", "scared", "spook", "horror",
+            "creepy", "stressed", "vomit", "shook", "stunned", "speechless", "terrified",
+        ],
         words: &[
-            "shock", "shocked", "wtf", "omg", "what", "panik", "panic", "explode", "explosion",
-            "scream", "screaming", "confused", "confusion", "nani", "surprised", "surprise", "gasp",
-            "jaw", "mindblown", "crazy", "insane", "chaotic", "chaos", "elmo", "disaster", "run",
-            "scared", "spook", "horror", "wait", "stressed", "vomit", "kill", "bang", "gun",
-            "glock", "vilgax", "frieza", "alastor", "hazbin", "radio", "demon", "chainsaw",
-            "murder", "drones", "uzi", "madness", "dandadan", "okarun", "sukuna", "afo",
+            "what", "elmo", "disaster", "glitch", "ghost", "jumpscare", "glock", "vilgax",
+            "frieza", "alastor", "sukuna", "afo", "dandadan", "okarun", "madness",
         ],
     },
     VibeRule {
-        id: "sad",
+        id: "serious",
+        primary_words: &[
+            "serious", "stare", "staring", "glare", "gaze", "intense", "focused", "cold",
+            "brooding", "menacing", "dramatic", "solemn", "determined", "deadpan", "stoic",
+            "pondering", "calm", "sigma", "seriousness",
+        ],
         words: &[
-            "sad", "cry", "crying", "tears", "rip", "pain", "oof", "depressed", "depression",
-            "lonely", "broken", "heartbreak", "violin", "despair", "disappointed", "sigh", "sob",
-            "sobbing", "hurt", "sorry", "defeat", "lose", "loser", "rain", "toot", "gaya", "tired",
-            "exhausted", "gudetama", "lazy", "quit", "brkar",
+            "silhouette", "shadow", "thinking", "monochrome", "smoking", "chrollo", "madara",
+            "lelouch", "ayanokoji", "kiyotaka", "jotaro", "dio", "bucciarati", "pucci",
+            "thorfinn", "guts", "kurapika", "batman", "homelander", "shelby", "villain",
+            "assassin", "evil", "dark", "glasses", "adjusting",
+        ],
+    },
+    VibeRule {
+        id: "sarcasm",
+        primary_words: &[
+            "sarcasm", "sarcastic", "sideeye", "sus", "suspicious", "doubt", "clown", "bruh",
+            "eyeroll", "cap", "nocap", "facepalm", "smh", "cringe", "awkward", "judging", "judge",
+            "smug", "cope", "seethe", "ratio", "pout", "pouting", "wink", "unimpressed",
+            "disgusted", "smirk",
+        ],
+        words: &[
+            "side", "really", "sure", "blink", "uno", "reverse", "mid", "nervous", "sweat",
+            "sweating", "mistake", "spelling", "tone", "brains", "bateman", "shady", "annoying",
+            "orange", "madisynn", "jealous", "hmm",
         ],
     },
     VibeRule {
         id: "love",
+        primary_words: &[
+            "love", "heart", "hearts", "hug", "hugging", "adorable", "pat", "headpat", "aww",
+            "blush", "blushing", "kiss", "besos", "wholesome", "ily", "beloved", "pyaar",
+            "darling", "kawaii", "petting",
+        ],
         words: &[
-            "love", "heart", "hearts", "hug", "hugging", "cute", "adorable", "pat", "headpat", "aww",
-            "blush", "kiss", "besos", "wholesome", "happy", "smile", "cat", "kitten", "kittens",
-            "meow", "puppy", "dog", "cub", "bear", "penguin", "duck", "sweet", "care", "comfy",
-            "cozy", "thank", "thanks", "ty", "ily", "pretty", "wink", "anya", "forger", "pochita",
-            "beloved", "pyaar", "baby", "darling", "akane", "kurokawa", "aqua", "kana", "ciri",
-            "yummy", "rumi", "nazuna", "maomao",
+            "cute", "kitten", "kittens", "meow", "puppy", "cub", "sweet", "care", "comfy",
+            "cozy", "thank", "thanks", "ty", "pretty", "anya", "forger", "pochita", "yummy",
+            "bubu", "dudu", "plush", "plushie", "smile", "smiling",
         ],
     },
     VibeRule {
         id: "reply",
+        primary_words: &[
+            "yes", "no", "nope", "yep", "yeah", "nah", "nod", "nodding", "thumbs", "thumbsup",
+            "ok", "okay", "salute", "bye", "goodbye", "hello", "hi", "hey", "hola", "wave",
+            "waving", "agree", "agreed", "respect", "goodnight", "shrug", "gg", "gn", "morning",
+        ],
         words: &[
-            "yes", "no", "nope", "yep", "yeah", "nah", "nod", "nodding", "thumbs", "thumbsup", "ok",
-            "okay", "salute", "bye", "goodbye", "hello", "hi", "hey", "hola", "wave", "waving",
-            "agree", "agreed", "respect", "deal", "done", "welcome", "please", "pls", "understand",
-            "noted", "true", "facts", "based", "real", "approve", "approved", "awesome", "ready",
-            "cool", "chinta", "karo", "attention", "samajgaya", "theek", "hai", "morning", "good",
-            "focused", "stay", "miyagi", "might", "marshmello", "roord", "davie", "tea", "hat",
+            "deal", "done", "welcome", "please", "pls", "understand", "noted", "true", "facts",
+            "based", "real", "approve", "approved", "awesome", "ready", "cool", "chinta", "karo",
+            "attention", "samajgaya", "theek", "hai", "good", "marshmello", "hat", "roord",
+        ],
+    },
+    VibeRule {
+        id: "fun",
+        primary_words: &[
+            "fun", "funny", "silly", "goofy", "playful", "party", "dance", "dancing", "vibe",
+            "vibing", "celebrate", "celebration", "confetti", "groovy", "bouncy", "happy",
+            "cheer", "cheering", "troll", "prank", "karaoke", "wiggle", "cursed",
+        ],
+        words: &[
+            "meme", "memes", "mario", "kart", "fortnite", "pickle", "bongo", "knuckles", "sing",
+            "singing", "music", "band", "drums", "guitar", "concert", "kpop", "kda", "haruhi",
+            "gangnam", "psy", "cat", "dog", "duck", "penguin", "monkey", "alien", "cuphead",
+            "mugman", "bendy", "fnf", "nyanpasu", "ankha", "dj", "piano", "bass", "synthwave",
+            "bruno", "mars", "michael", "jackson", "blackpink", "festival", "spin", "spinning",
+            "jump", "jumping", "chibi",
+        ],
+    },
+    VibeRule {
+        id: "hype",
+        primary_words: &[
+            "hype", "pog", "poggers", "letsgo", "win", "winning", "victory", "clutch", "goat",
+            "chad", "gigachad", "epic", "excited", "boom", "flex", "aura", "peak", "cinema",
+            "absolute", "badass",
+        ],
+        words: &[
+            "fire", "lit", "kamehameha", "gogeta", "broly", "saiyan", "goku", "vegeta", "jiren",
+            "ultra", "ssbk", "ssbe", "ssb", "jhakaas", "dhurandhar", "magic", "davie504",
+            "davie", "slap", "bmw", "nissan", "silvia", "drift", "drifting", "rev", "diljit",
+            "dosanjh", "badshah", "bohemia", "gojo", "todo", "boboiboy", "omniverse", "beyblade",
+            "tougen", "tanjiro", "slayer", "jinwoo", "solo", "leveling", "lightning", "thunder",
+            "explosion", "slash", "sword", "blast", "orb", "energy", "power", "super", "race",
+            "racing", "formula", "mcqueen", "fokin", "saitama", "combat", "battle", "tekken",
+            "kaioken", "alchemy", "transmute", "fight", "fighting", "action", "motorcycle",
         ],
     },
     VibeRule {
         id: "me_irl",
+        primary_words: &[
+            "irl", "meirl", "pov", "coding", "programming", "typing", "homework", "studying",
+            "doomscrolling", "daydream",
+        ],
         words: &[
-            "irl", "meirl", "pov", "sleep", "sleeping", "bed", "nap", "wake", "waking", "coffee",
-            "chai", "eat", "eating", "cooking", "food", "hungry", "gaming", "gamer", "game",
-            "coding", "programming", "typing", "laptop", "computer", "work", "working", "office",
-            "study", "studying", "exam", "homework", "driving", "car", "walking", "running", "gym",
-            "workout", "shower", "phone", "scrolling", "doomscrolling", "waiting", "chilling",
-            "relax", "listening", "music", "headphones", "busy", "overtime", "zoning", "daydream",
+            "wake", "coffee", "chai", "eat", "eating", "cooking", "food", "hungry", "gaming",
+            "gamer", "game", "keyboard", "laptop", "computer", "work", "working", "office",
+            "study", "driving", "walking", "gym", "workout", "shower", "phone", "scrolling",
+            "waiting", "chilling", "relax", "listening", "headphones", "busy", "pizza", "apple",
+            "tea", "snacks", "nachos", "snack", "desk", "exam", "couch", "sofa", "reading",
         ],
     },
 ];
@@ -156,7 +250,12 @@ static SYNONYMS: LazyLock<HashMap<&'static str, &'static [&'static str]>> = Lazy
     m.insert("confused", &["what", "wtf", "nani", "blink", "stare"]);
     m.insert("suspicious", &["sus", "sideeye", "doubt", "judging", "sarcasm"]);
     m.insert("sus", &["suspicious", "sideeye", "doubt", "amogus"]);
-    m.insert("sad", &["cry", "crying", "tears", "oof", "pain", "rip", "sob", "gudetama"]);
+    m.insert("sad", &["cry", "crying", "tears", "oof", "pain", "rip", "sob", "despair"]);
+    m.insert("tired", &["sleep", "sleeping", "sleepy", "nap", "yawn", "exhausted", "bored", "lazy", "gudetama"]);
+    m.insert("sleepy", &["tired", "sleep", "sleeping", "nap", "yawn", "exhausted"]);
+    m.insert("rage", &["angry", "mad", "furious", "yell", "yelling", "punch", "baka", "gritting", "annoyed"]);
+    m.insert("serious", &["stare", "staring", "glare", "gaze", "intense", "focused", "cold", "brooding", "stoic"]);
+    m.insert("fun", &["silly", "goofy", "playful", "party", "dance", "dancing", "vibing", "happy", "chibi"]);
     m.insert("love", &["heart", "hug", "cute", "kiss", "aww", "wholesome", "besos", "kitten"]);
     m.insert("thanks", &["thank", "ty", "wholesome", "salute", "respect"]);
     m.insert("bye", &["goodbye", "wave", "peace", "quit"]);
@@ -302,12 +401,29 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
 
     let universe = detect_universe(&tokens, &decoded);
 
+    let joined_tokens = format!(" {} ", tokens.join(" "));
+    let is_devil_may_cry = joined_tokens.contains(" devil may cry ");
+    let is_oshi_no_ko = joined_tokens.contains(" oshi no ko ");
+
     let mut best: Option<(&'static str, usize)> = None;
     for rule in VIBE_RULES {
         let mut score = 0usize;
         for (pos, token) in tokens.iter().enumerate() {
-            if rule.words.contains(&token.as_str()) {
-                score += if pos < 3 { 5 } else { 4 };
+            let t = token.as_str();
+            if rule.id == "sad" && t == "cry" && is_devil_may_cry {
+                continue;
+            }
+            if rule.id == "reply" && t == "no" && is_oshi_no_ko {
+                continue;
+            }
+            if rule.primary_words.contains(&t) {
+                score += if pos < 3 { 7 } else { 6 };
+            } else if rule.words.contains(&t) {
+                if t == "cute" && rule.id == "love" {
+                    score += 2;
+                } else {
+                    score += if pos < 3 { 5 } else { 4 };
+                }
             }
         }
         if score > 0 && best.is_none_or(|(_, s)| score > s) {
@@ -461,6 +577,7 @@ pub fn suggest_correction(query: &str, vocabulary: &[String]) -> Option<String> 
     let mut candidates: Vec<&str> = Vec::new();
     for rule in VIBE_RULES {
         candidates.push(rule.id);
+        candidates.extend_from_slice(rule.primary_words);
         candidates.extend_from_slice(rule.words);
     }
     for k in SYNONYMS.keys() {
@@ -539,6 +656,19 @@ mod tests {
         assert_eq!(classify_and_tag("ashish-chanchalani.mp4", &[]).universe, "live_meme");
         assert_eq!(classify_and_tag("carry-minati-ajey-nagar.webm", &[]).universe, "live_meme");
         assert_eq!(classify_and_tag("late-night-coding-coffee.gif", &[]).primary_vibe, "me_irl");
+    }
+
+    #[test]
+    fn new_moods_sort_cleanly() {
+        assert_eq!(
+            classify_and_tag("cute-anime-girl-feeling-tired-331fe397.gif", &[]).primary_vibe,
+            "tired"
+        );
+        assert_eq!(classify_and_tag("deku-izuku-midoriya-dark-rage.webp", &[]).primary_vibe, "rage");
+        assert_eq!(classify_and_tag("senku-dr-stone-looking-serious.webp", &[]).primary_vibe, "serious");
+        assert_eq!(classify_and_tag("umaru-chan-dancing-party-chibi.webp", &[]).primary_vibe, "fun");
+        assert_ne!(classify_and_tag("dante-devil-may-cry-guitar.webp", &[]).primary_vibe, "sad");
+        assert_ne!(classify_and_tag("ai-hoshino-oshi-no-ko-star-eyes.webp", &[]).primary_vibe, "reply");
     }
 
     #[test]

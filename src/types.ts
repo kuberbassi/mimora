@@ -3,11 +3,15 @@ export type UniverseId = "all" | "anime_cartoon" | "live_meme";
 export type VibeId =
   | "all"
   | "laugh"
+  | "fun"
   | "hype"
-  | "sarcasm"
-  | "shock"
-  | "sad"
   | "love"
+  | "rage"
+  | "shock"
+  | "sarcasm"
+  | "serious"
+  | "tired"
+  | "sad"
   | "reply"
   | "me_irl"
   | "general";
@@ -17,18 +21,23 @@ export type PasteMode = "smart" | "link" | "file" | "mp4";
 export interface VibeMeta {
   id: Exclude<VibeId, "all">;
   label: string;
+  accentClass: string;
 }
 
 export const VIBES: VibeMeta[] = [
-  { id: "laugh", label: "Laugh" },
-  { id: "hype", label: "Hype" },
-  { id: "sarcasm", label: "Shade" },
-  { id: "shock", label: "Shock" },
-  { id: "sad", label: "Sad" },
-  { id: "love", label: "Love" },
-  { id: "reply", label: "Reply" },
-  { id: "me_irl", label: "Me IRL" },
-  { id: "general", label: "General" },
+  { id: "laugh", label: "Laugh", accentClass: "text-amber-300" },
+  { id: "fun", label: "Fun", accentClass: "text-emerald-300" },
+  { id: "hype", label: "Hype", accentClass: "text-orange-300" },
+  { id: "love", label: "Love", accentClass: "text-rose-300" },
+  { id: "rage", label: "Rage", accentClass: "text-red-400" },
+  { id: "shock", label: "Shock", accentClass: "text-cyan-300" },
+  { id: "sarcasm", label: "Shade", accentClass: "text-violet-300" },
+  { id: "serious", label: "Serious", accentClass: "text-indigo-300" },
+  { id: "tired", label: "Tired", accentClass: "text-slate-300" },
+  { id: "sad", label: "Sad", accentClass: "text-sky-300" },
+  { id: "reply", label: "Reply", accentClass: "text-teal-300" },
+  { id: "me_irl", label: "Me IRL", accentClass: "text-fuchsia-300" },
+  { id: "general", label: "General", accentClass: "text-white/60" },
 ];
 
 export interface GifItem {

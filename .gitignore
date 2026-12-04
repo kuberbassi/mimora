@@ -9,6 +9,7 @@ src-tauri/target/
 
 # Personal media exports and local databases
 exported-gifs/
+discord-favorite-gifs.json
 gifs.json
 *.db
 *.db-shm
