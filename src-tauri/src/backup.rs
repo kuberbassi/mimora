@@ -1,4 +1,4 @@
-use crate::db::{AppSettings, Database};
+use crate::db::{rebuild_fts_all, AppSettings, Database};
 use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
@@ -74,7 +74,7 @@ pub struct RestoreSummary {
 
 pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<BackupManifest, String> {
     let settings = db.get_settings()?;
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let conn = db.reader.lock().map_err(|e| e.to_string())?;
 
     let mut gif_stmt = conn
         .prepare(
@@ -339,7 +339,7 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
     db.save_settings(&manifest.settings)?;
     let api_key_restored = !manifest.settings.klipy_api_key.trim().is_empty();
 
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let conn = db.writer.lock().map_err(|e| e.to_string())?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
 
     let mut gifs_restored = 0usize;
@@ -413,6 +413,7 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         }
     }
 
+    rebuild_fts_all(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(RestoreSummary {
         gifs_restored,
@@ -423,9 +424,10 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
 
 pub fn factory_reset(db: &Database) -> Result<(), String> {
     {
-        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        let conn = db.writer.lock().map_err(|e| e.to_string())?;
         conn.execute_batch(
             "
+            DELETE FROM gifs_fts;
             DELETE FROM collection_items;
             DELETE FROM collections;
             DELETE FROM gif_tags;

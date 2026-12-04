@@ -2,20 +2,51 @@ use crate::clipboard_win::ForegroundTarget;
 use crate::db::{Database, GifItem, ImportSummary};
 use crate::media::TenorRef;
 use crate::providers::{ExternalGifResult, ExternalSearchResponse};
-use crate::{clipboard_win, dispatch_paste_to_target, ffmpeg, media, providers, toggle_picker_window, AppState};
+use crate::{clipboard_win, dispatch_paste_to_target, ffmpeg, logger, media, providers, toggle_picker_window, AppState};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgressPayload {
+    scanned: usize,
+    file: String,
+}
 
 #[tauri::command]
-pub fn import_folder(
+pub async fn import_folder(
+    app: AppHandle,
     state: State<'_, AppState>,
     folder_path: String,
     copy_to_library: Option<bool>,
 ) -> Result<ImportSummary, String> {
-    let summary = state
-        .db
-        .import_folder(&PathBuf::from(folder_path), copy_to_library.unwrap_or(false))?;
+    let dir = PathBuf::from(&folder_path);
+    if !copy_to_library.unwrap_or(false) && dir.is_dir() {
+        let _ = app.asset_protocol_scope().allow_directory(&dir, true);
+    }
+    let db = state.db.clone();
+    let copy_flag = copy_to_library.unwrap_or(false);
+    let app_c = app.clone();
+    let summary = tokio::task::spawn_blocking(move || {
+        db.import_folder_with_progress(&dir, copy_flag, |scanned, name| {
+            let _ = app_c.emit(
+                "import-progress",
+                ImportProgressPayload {
+                    scanned,
+                    file: name.to_string(),
+                },
+            );
+        })
+    })
+    .await
+    .map_err(|e| format!("Import task interrupted: {e}"))??;
+
+    logger::info(&format!(
+        "Imported folder '{}': {} new, {} duplicates, {} failed",
+        folder_path, summary.imported, summary.duplicates, summary.failed
+    ));
     state.media_notify.notify_one();
     state.schedule_auto_backup();
     Ok(summary)
@@ -296,29 +327,41 @@ pub async fn use_klipy_gif(
         "link".to_string()
     } else {
         let temp_dir = state.db.media_dir.join("_tmp");
-        let transient = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
+        let url_hash = &hex::encode(Sha256::digest(item.download_url.as_bytes()))[..12];
         let use_mp4 = mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram());
         if use_mp4 {
-            if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(&state.app_data_dir) {
-                let mp4_tmp = temp_dir.join(format!("klipy-{}.mp4", uuid::Uuid::new_v4()));
-                let src_c = transient.clone();
-                let dst_c = mp4_tmp.clone();
-                let conv = tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ff, &src_c, &dst_c))
-                    .await
-                    .map(|r| r.is_ok())
-                    .unwrap_or(false);
-                if conv && mp4_tmp.is_file() {
-                    clipboard_win::copy_file(&mp4_tmp.to_string_lossy())?;
-                    "mp4".to_string()
+            let cached_mp4 = temp_dir.join(format!("klipy-{url_hash}.mp4"));
+            if cached_mp4.is_file() {
+                clipboard_win::copy_file(&cached_mp4.to_string_lossy())?;
+                "mp4".to_string()
+            } else {
+                let transient =
+                    providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir)
+                        .await?;
+                if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(&state.app_data_dir) {
+                    let src_c = transient.clone();
+                    let dst_c = cached_mp4.clone();
+                    let conv = tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ff, &src_c, &dst_c))
+                        .await
+                        .map(|r| r.is_ok())
+                        .unwrap_or(false);
+                    if conv && cached_mp4.is_file() {
+                        let _ = std::fs::remove_file(&transient);
+                        clipboard_win::copy_file(&cached_mp4.to_string_lossy())?;
+                        "mp4".to_string()
+                    } else {
+                        clipboard_win::copy_file(&transient.to_string_lossy())?;
+                        "file".to_string()
+                    }
                 } else {
                     clipboard_win::copy_file(&transient.to_string_lossy())?;
                     "file".to_string()
                 }
-            } else {
-                clipboard_win::copy_file(&transient.to_string_lossy())?;
-                "file".to_string()
             }
         } else {
+            let transient =
+                providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir)
+                    .await?;
             clipboard_win::copy_file(&transient.to_string_lossy())?;
             "file".to_string()
         }

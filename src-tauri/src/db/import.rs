@@ -1,4 +1,4 @@
-use super::{attach_tag, Database, ImportSummary, SIDECAR};
+use super::{attach_tag, sync_fts_row, Database, ImportSummary, SIDECAR};
 use crate::logic_engine::classify_and_tag;
 use crate::media::{compute_dhash, hamming_hex, TenorRef};
 use chrono::Utc;
@@ -29,12 +29,25 @@ pub(super) fn read_sidecar(dir: &Path) -> HashMap<String, String> {
 
 impl Database {
     pub fn import_folder(&self, folder: &Path, copy_to_library: bool) -> Result<ImportSummary, String> {
+        self.import_folder_with_progress(folder, copy_to_library, |_, _| {})
+    }
+
+    pub fn import_folder_with_progress<F>(
+        &self,
+        folder: &Path,
+        copy_to_library: bool,
+        mut on_progress: F,
+    ) -> Result<ImportSummary, String>
+    where
+        F: FnMut(usize, &str),
+    {
         let mut summary = ImportSummary {
             imported: 0,
             duplicates: 0,
             failed: 0,
         };
         let mut sidecars: HashMap<PathBuf, HashMap<String, String>> = HashMap::new();
+        let mut scanned = 0usize;
 
         for entry in WalkDir::new(folder).into_iter().filter_map(|e| e.ok()) {
             if !entry.file_type().is_file() {
@@ -49,6 +62,7 @@ impl Database {
             if !matches!(ext.as_str(), "gif" | "mp4" | "webm" | "webp" | "apng") {
                 continue;
             }
+            scanned += 1;
             let dir = path.parent().unwrap_or(folder).to_path_buf();
             let map = sidecars.entry(dir.clone()).or_insert_with(|| read_sidecar(&dir));
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
@@ -60,7 +74,11 @@ impl Database {
                 Ok((_, false)) => summary.duplicates += 1,
                 Err(_) => summary.failed += 1,
             }
+            if scanned.is_multiple_of(10) {
+                on_progress(scanned, name);
+            }
         }
+        on_progress(scanned, "");
         Ok(summary)
     }
 
@@ -77,7 +95,7 @@ impl Database {
         let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
         let content_hash = hex::encode(Sha256::digest(&bytes));
 
-        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let conn = self.writer.lock().map_err(|e| e.to_string())?;
         let existing_id: Option<String> = conn
             .query_row(
                 "SELECT id FROM gifs WHERE content_hash = ?1",
@@ -180,6 +198,7 @@ impl Database {
         for tag in classified.auto_tags {
             attach_tag(&conn, &id, &tag)?;
         }
+        sync_fts_row(&conn, &id)?;
         Ok((id, true))
     }
 }

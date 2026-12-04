@@ -3,9 +3,11 @@ mod clipboard_win;
 mod commands;
 mod db;
 mod ffmpeg;
+mod logger;
 mod logic_engine;
 mod media;
 mod providers;
+mod secrets;
 mod updater;
 mod webview_opt;
 
@@ -195,16 +197,35 @@ pub(crate) fn register_shortcut(
 }
 
 fn cleanup_stale_temp(temp_dir: &Path) {
+    const MAX_TMP_BYTES: u64 = 50 * 1024 * 1024;
     let Ok(entries) = std::fs::read_dir(temp_dir) else {
         return;
     };
-    let max_age = std::time::Duration::from_secs(7200);
+    let max_age = std::time::Duration::from_secs(1800);
+    let mut survivors: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
     for entry in entries.flatten() {
         if let Ok(meta) = entry.metadata() {
-            if let Ok(modified) = meta.modified() {
-                if modified.elapsed().unwrap_or_default() > max_age {
-                    let _ = std::fs::remove_file(entry.path());
-                }
+            let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            if modified.elapsed().unwrap_or_default() > max_age {
+                let _ = std::fs::remove_file(entry.path());
+            } else {
+                let len = meta.len();
+                total_bytes = total_bytes.saturating_add(len);
+                survivors.push((modified, len, entry.path()));
+            }
+        }
+    }
+
+    if total_bytes > MAX_TMP_BYTES {
+        survivors.sort_by_key(|item| item.0);
+        for (_, len, path) in survivors {
+            if total_bytes <= MAX_TMP_BYTES {
+                break;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                total_bytes = total_bytes.saturating_sub(len);
             }
         }
     }
@@ -213,7 +234,8 @@ fn cleanup_stale_temp(temp_dir: &Path) {
 async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path, job: MediaJob) {
     let poster_dest = db.media_dir.join("posters").join(format!("{}_hd.png", job.id));
     let gif_dest = db.media_dir.join("gifs").join(format!("{}.gif", job.id));
-    let preview_dest = db.media_dir.join("previews").join(format!("{}.gif", job.id));
+    let preview_webp_dest = db.media_dir.join("previews").join(format!("{}.webp", job.id));
+    let preview_gif_dest = db.media_dir.join("previews").join(format!("{}.gif", job.id));
 
     let mut poster_out: Option<String> = poster_dest
         .is_file()
@@ -226,9 +248,14 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
         .clone()
         .filter(|p| Path::new(p).is_file())
         .or_else(|| {
-            preview_dest
+            preview_webp_dest
                 .is_file()
-                .then(|| preview_dest.to_string_lossy().to_string())
+                .then(|| preview_webp_dest.to_string_lossy().to_string())
+        })
+        .or_else(|| {
+            preview_gif_dest
+                .is_file()
+                .then(|| preview_gif_dest.to_string_lossy().to_string())
         });
 
     let mut attempted_tenor = false;
@@ -296,13 +323,24 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
                 || (job.source_url.is_none() && job.file_size > 1_200_000));
         if needs_micro_preview {
             let preview_src = gif_out.as_ref().map(PathBuf::from).unwrap_or_else(|| src.clone());
-            let prev_c = preview_dest.clone();
-            if tokio::task::spawn_blocking(move || ffmpeg::make_grid_preview(&ff, &preview_src, &prev_c))
+            let ff_w = ff.clone();
+            let src_w = preview_src.clone();
+            let webp_c = preview_webp_dest.clone();
+            if tokio::task::spawn_blocking(move || ffmpeg::make_webp_grid_preview(&ff_w, &src_w, &webp_c))
                 .await
                 .map(|r| r.is_ok())
                 .unwrap_or(false)
             {
-                preview_out = Some(preview_dest.to_string_lossy().to_string());
+                preview_out = Some(preview_webp_dest.to_string_lossy().to_string());
+            } else {
+                let gif_c = preview_gif_dest.clone();
+                if tokio::task::spawn_blocking(move || ffmpeg::make_grid_preview(&ff, &preview_src, &gif_c))
+                    .await
+                    .map(|r| r.is_ok())
+                    .unwrap_or(false)
+                {
+                    preview_out = Some(preview_gif_dest.to_string_lossy().to_string());
+                }
             }
         }
     } else if preview_out.is_none() {
@@ -353,7 +391,9 @@ fn spawn_backup_worker(db: Arc<Database>, app_data_dir: PathBuf, notify: Arc<Not
             let db_c = db.clone();
             let dir_c = app_data_dir.clone();
             let _ = tokio::task::spawn_blocking(move || {
-                let _ = backup::write_auto_backup(&db_c, &dir_c);
+                if let Err(err) = backup::write_auto_backup(&db_c, &dir_c) {
+                    logger::error(&format!("Auto-backup failed: {err}"));
+                }
             })
             .await;
         }
@@ -417,9 +457,14 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .expect("failed to resolve app data dir");
+            logger::init(&data_dir);
             let db = Arc::new(Database::init(&data_dir).expect("failed to init sqlite"));
             cleanup_stale_temp(&db.media_dir.join("_tmp"));
             updater::cleanup_updates_dir(&data_dir);
+            let _ = app.asset_protocol_scope().allow_directory(&db.media_dir, true);
+            for dir in db.unique_media_dirs() {
+                let _ = app.asset_protocol_scope().allow_directory(&dir, true);
+            }
 
             let media_notify = Arc::new(Notify::new());
             let backup_notify = Arc::new(Notify::new());
@@ -452,7 +497,9 @@ pub fn run() {
             spawn_backup_worker(db.clone(), data_dir.clone(), backup_notify.clone());
 
             let settings = db.get_settings().unwrap_or_default();
-            let _ = register_shortcut(app.handle(), &settings.shortcut, last_target.clone());
+            if let Err(err) = register_shortcut(app.handle(), &settings.shortcut, last_target.clone()) {
+                logger::warn(&format!("Global shortcut registration failed: {err}"));
+            }
 
             let version = app.package_info().version.to_string();
             let open_main = MenuItem::with_id(app, "open_main", "Open Mimora", true, None::<&str>)?;
@@ -642,6 +689,7 @@ pub fn run() {
             commands::settings_cmds::install_ffmpeg,
             commands::settings_cmds::get_app_version,
             commands::settings_cmds::open_external_url,
+            commands::settings_cmds::open_logs_dir,
             commands::settings_cmds::check_for_update,
             commands::settings_cmds::get_cached_update,
             commands::settings_cmds::download_and_install_update,

@@ -23,6 +23,7 @@ describe("SettingsView Updates & GitHub", () => {
     const onCheckUpdate = vi.fn();
     const onInstallUpdate = vi.fn();
     const onSaveSettings = vi.fn();
+    const onOpenLogs = vi.fn();
 
     const availableUpdate: UpdateInfo = {
       currentVersion: "0.1.0",
@@ -60,6 +61,7 @@ describe("SettingsView Updates & GitHub", () => {
         onCheckUpdate={onCheckUpdate}
         onInstallUpdate={onInstallUpdate}
         onOpenGitHub={onOpenGitHub}
+        onOpenLogs={onOpenLogs}
       />
     );
 
@@ -68,6 +70,9 @@ describe("SettingsView Updates & GitHub", () => {
 
     fireEvent.click(screen.getByText("GitHub"));
     expect(onOpenGitHub).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("Logs"));
+    expect(onOpenLogs).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByText("Check for Updates"));
     expect(onCheckUpdate).toHaveBeenCalledTimes(1);

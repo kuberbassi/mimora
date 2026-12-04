@@ -221,6 +221,10 @@ export async function openExternalUrl(url: string): Promise<void> {
   return invoke("open_external_url", { url });
 }
 
+export async function openLogsDir(): Promise<void> {
+  return invoke("open_logs_dir");
+}
+
 export async function getCachedUpdate(): Promise<UpdateInfo | null> {
   return invoke("get_cached_update");
 }

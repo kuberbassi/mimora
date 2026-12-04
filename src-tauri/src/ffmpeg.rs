@@ -265,7 +265,39 @@ pub fn convert_to_gif(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), Stri
     )
 }
 
-/// Compact 240px 12fps animated GIF solely for low-RAM grid scrolling.
+/// Compact 240px 12fps animated WebP solely for ultra-light grid scrolling.
+pub fn make_webp_grid_preview(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), String> {
+    if let Some(p) = dest.parent() {
+        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    }
+    let s = src.to_string_lossy();
+    let d = dest.to_string_lossy();
+    run_ffmpeg(
+        ffmpeg,
+        &[
+            "-y",
+            "-i",
+            &s,
+            "-vf",
+            "fps=12,scale='min(240,iw)':-1:flags=lanczos",
+            "-vcodec",
+            "libwebp",
+            "-lossless",
+            "0",
+            "-compression_level",
+            "4",
+            "-q:v",
+            "65",
+            "-loop",
+            "0",
+            "-preset",
+            "default",
+            &d,
+        ],
+    )
+}
+
+/// Compact 240px 12fps animated GIF fallback when libwebp is unavailable.
 pub fn make_grid_preview(ffmpeg: &Path, src: &Path, dest: &Path) -> Result<(), String> {
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;

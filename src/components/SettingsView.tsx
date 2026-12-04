@@ -9,6 +9,7 @@ import {
   DownloadSimple,
   Eye,
   EyeSlash,
+  FolderOpen,
   GithubLogo,
   ShieldCheck,
 } from "@phosphor-icons/react";
@@ -72,6 +73,7 @@ interface SettingsViewProps {
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
   onOpenGitHub: (url?: string) => void;
+  onOpenLogs?: () => void;
 }
 
 export function SettingsView({
@@ -97,6 +99,7 @@ export function SettingsView({
   onCheckUpdate,
   onInstallUpdate,
   onOpenGitHub,
+  onOpenLogs,
 }: SettingsViewProps) {
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -351,17 +354,31 @@ export function SettingsView({
               </span>
             </div>
 
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.96 }}
-              onClick={() => onOpenGitHub()}
-              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/90 hover:text-white"
-            >
-              <GithubLogo size={14} weight="bold" />
-              GitHub
-              <ArrowSquareOut size={12} weight="bold" className="text-white/60" />
-            </motion.button>
+            <div className="flex items-center gap-2">
+              {onOpenLogs && (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={onOpenLogs}
+                  className="flex items-center gap-1.5 rounded-full liquid-pill px-3 py-1.5 text-xs font-medium text-white/80 hover:text-white"
+                >
+                  <FolderOpen size={14} weight="duotone" className="text-violet-300" />
+                  Logs
+                </motion.button>
+              )}
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => onOpenGitHub()}
+                className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/90 hover:text-white"
+              >
+                <GithubLogo size={14} weight="bold" />
+                GitHub
+                <ArrowSquareOut size={12} weight="bold" className="text-white/60" />
+              </motion.button>
+            </div>
           </div>
 
           <LiquidToggle

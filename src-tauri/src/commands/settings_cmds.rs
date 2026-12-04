@@ -2,9 +2,9 @@ use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
 use crate::updater::UpdateInfo;
-use crate::{backup, exit_app_cleanly, ffmpeg, providers, register_shortcut, updater, AppState};
+use crate::{backup, exit_app_cleanly, ffmpeg, logger, providers, register_shortcut, updater, AppState};
 use std::path::Path;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
@@ -52,6 +52,9 @@ pub fn restore_backup(
     src_path: String,
 ) -> Result<RestoreSummary, String> {
     let summary = backup::restore_backup(&state.db, Path::new(&src_path))?;
+    for dir in state.db.unique_media_dirs() {
+        let _ = app.asset_protocol_scope().allow_directory(&dir, false);
+    }
     if let Ok(settings) = state.db.get_settings() {
         let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
         let _ = app.emit("settings-changed", settings);
@@ -98,6 +101,11 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn open_logs_dir(state: State<'_, AppState>) -> Result<(), String> {
+    logger::open_folder(&logger::logs_dir(&state.app_data_dir))
+}
+
+#[tauri::command]
 pub fn get_cached_update(state: State<'_, AppState>) -> Option<UpdateInfo> {
     state.latest_update.lock().ok().and_then(|g| g.clone())
 }
@@ -119,9 +127,20 @@ pub async fn download_and_install_update(
     info: UpdateInfo,
 ) -> Result<(), String> {
     let version = app.package_info().version.to_string();
+    logger::info(&format!(
+        "Downloading Mimora update v{} -> v{}",
+        version, info.latest_version
+    ));
     let installer_path =
-        updater::download_installer(&app, &state.app_data_dir, &info, &version).await?;
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+        updater::download_installer(&app, &state.app_data_dir, &info, &version)
+            .await
+            .map_err(|e| {
+                logger::error(&format!("Update download failed: {e}"));
+                e
+            })?;
+    if let Err(err) = backup::write_auto_backup(&state.db, &state.app_data_dir) {
+        logger::error(&format!("Pre-update backup failed: {err}"));
+    }
     let _ = state.db.checkpoint_wal();
     updater::spawn_installer(&installer_path)?;
     exit_app_cleanly(&app);

@@ -13,6 +13,8 @@ pub fn search_gifs(
     favorites_only: Option<bool>,
     recent_only: Option<bool>,
     collection_id: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
 ) -> Result<SearchResponse, String> {
     state.db.search_gifs(&GifQuery {
         query: query.as_deref(),
@@ -22,6 +24,8 @@ pub fn search_gifs(
         favorites_only: favorites_only.unwrap_or(false),
         recent_only: recent_only.unwrap_or(false),
         collection_id: collection_id.as_deref(),
+        limit,
+        offset,
     })
 }
 

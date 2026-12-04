@@ -25,18 +25,14 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import {
   addToCollection,
-  checkForUpdate,
   clearRecentHistory,
   copyAndUseGif,
   createCollection,
   deleteCollection,
   deleteGif,
-  downloadAndInstallUpdate,
   exportBackup,
   factoryReset,
-  getAppVersion,
   getBackupInfo,
-  getCachedUpdate,
   getCategoryCounts,
   getFfmpegStatus,
   getSettings,
@@ -44,7 +40,6 @@ import {
   importFromUrl,
   installFfmpeg,
   listCollections,
-  openExternalUrl,
   removeFromCollection,
   renameCollection,
   restoreBackup,
@@ -58,6 +53,7 @@ import {
 import mimoraLogo from "./assets/mimora-squircle.png";
 import { CollectionsBar } from "./components/CollectionsBar";
 import { DiscoverView } from "./components/DiscoverView";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { MediaTile } from "./components/MediaTile";
 import {
   EditReactionModal,
@@ -69,6 +65,7 @@ import { formatShortcutTokens } from "./components/ShortcutRecorder";
 import { TriageView } from "./components/TriageView";
 import { VibeIcon } from "./components/VibeIcon";
 import { VirtualMediaGrid } from "./components/VirtualMediaGrid";
+import { useUpdater } from "./hooks/useUpdater";
 import type {
   AppSettings,
   BackupInfo,
@@ -78,8 +75,6 @@ import type {
   FfmpegStatus,
   GifItem,
   UniverseId,
-  UpdateInfo,
-  UpdateProgress,
   VibeId,
 } from "./types";
 import { VIBES } from "./types";
@@ -121,12 +116,6 @@ export function App() {
     alwaysAnimateGrid: true,
     autoUpdateCheck: true,
   });
-  const [appVersion, setAppVersion] = useState("0.1.0");
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [installingUpdate, setInstallingUpdate] = useState(false);
-  const [updateProgress, setUpdateProgress] = useState<UpdateProgress | null>(null);
-  const [updateError, setUpdateError] = useState<string | null>(null);
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({
     installed: false,
@@ -174,6 +163,8 @@ export function App() {
       toastTimerRef.current = null;
     }, 3000);
   };
+
+  const updater = useUpdater(showToast);
 
   const refreshBackupInfo = () => {
     getBackupInfo().then(setBackupInfo).catch(() => {});
@@ -239,12 +230,6 @@ export function App() {
         setSettingsLoaded(true);
       })
       .catch(() => setSettingsLoaded(true));
-    getAppVersion().then(setAppVersion).catch(() => {});
-    getCachedUpdate()
-      .then((cached) => {
-        if (cached) setUpdateInfo(cached);
-      })
-      .catch(() => {});
     getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
     refreshBackupInfo();
 
@@ -257,22 +242,15 @@ export function App() {
     const unlistenProgress = listen<FfmpegProgress>("ffmpeg-progress", (ev) => {
       if (ev.payload) setFfmpegProgress(ev.payload);
     });
-    const unlistenUpdateAvailable = listen<UpdateInfo>("update-available", (ev) => {
-      if (ev.payload) {
-        setUpdateInfo(ev.payload);
-        if (ev.payload.updateAvailable) {
-          showToast(`Update v${ev.payload.latestVersion} available in Settings`);
-        }
+    const unlistenImport = listen<{ scanned: number; file: string }>("import-progress", (ev) => {
+      if (ev.payload?.scanned) {
+        showToast(`Scanning folder... (${ev.payload.scanned} files)`);
       }
-    });
-    const unlistenUpdateProgress = listen<UpdateProgress>("update-progress", (ev) => {
-      if (ev.payload) setUpdateProgress(ev.payload);
     });
     return () => {
       unlistenSettings.then((fn) => fn());
       unlistenProgress.then((fn) => fn());
-      unlistenUpdateAvailable.then((fn) => fn());
-      unlistenUpdateProgress.then((fn) => fn());
+      unlistenImport.then((fn) => fn());
     };
   }, []);
 
@@ -520,50 +498,6 @@ export function App() {
     }
   };
 
-  const handleCheckUpdate = async () => {
-    setCheckingUpdate(true);
-    setUpdateError(null);
-    try {
-      const info = await checkForUpdate();
-      setUpdateInfo(info);
-      showToast(
-        info.updateAvailable
-          ? `Mimora v${info.latestVersion} is available`
-          : `You are up to date (v${info.currentVersion})`
-      );
-    } catch (e) {
-      const msg = String(e);
-      setUpdateError(msg);
-      showToast(msg);
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
-
-  const handleInstallUpdate = async () => {
-    if (!updateInfo || installingUpdate) return;
-    setInstallingUpdate(true);
-    setUpdateError(null);
-    setUpdateProgress({ stage: "downloading", downloadedBytes: 0, totalBytes: 0, percent: 0 });
-    try {
-      await downloadAndInstallUpdate(updateInfo);
-    } catch (e) {
-      const msg = String(e);
-      setUpdateError(msg);
-      showToast(`Update failed: ${msg}`);
-      setInstallingUpdate(false);
-      setUpdateProgress(null);
-    }
-  };
-
-  const handleOpenGitHub = async (url = "https://github.com/kuberbassi/mimora") => {
-    try {
-      await openExternalUrl(url);
-    } catch (e) {
-      showToast(String(e));
-    }
-  };
-
   const handleClearRecentHistory = async () => {
     const snapshot = gifsRef.current;
     if (sectionRef.current === "recent") {
@@ -649,7 +583,7 @@ export function App() {
       id: "settings",
       label: "Settings",
       icon: <GearSix size={16} weight="duotone" />,
-      badge: updateInfo?.updateAvailable ? 1 : undefined,
+      badge: updater.updateInfo?.updateAvailable ? 1 : undefined,
     },
   ];
 
@@ -1006,66 +940,73 @@ export function App() {
             )}
 
             {section === "triage" ? (
-              <TriageView
-                items={triageItems}
-                onUpdated={(patch) => {
-                  if (patch) {
-                    setGifs((prev) =>
-                      prev.map((g) =>
-                        g.id === patch.id
-                          ? {
-                              ...g,
-                              title: patch.title,
-                              universe: patch.universe,
-                              primaryVibe: patch.primaryVibe,
-                              isFavorite: patch.isFavorite,
-                            }
-                          : g
-                      )
-                    );
-                    refreshCounts();
-                  } else {
-                    refreshLibrary(false);
-                  }
-                }}
-                onConfirmGeneral={handleConfirmGeneral}
-                onToast={showToast}
-              />
+              <ErrorBoundary key="triage" fallbackTitle="Triage view hit an error">
+                <TriageView
+                  items={triageItems}
+                  onUpdated={(patch) => {
+                    if (patch) {
+                      setGifs((prev) =>
+                        prev.map((g) =>
+                          g.id === patch.id
+                            ? {
+                                ...g,
+                                title: patch.title,
+                                universe: patch.universe,
+                                primaryVibe: patch.primaryVibe,
+                                isFavorite: patch.isFavorite,
+                              }
+                            : g
+                        )
+                      );
+                      refreshCounts();
+                    } else {
+                      refreshLibrary(false);
+                    }
+                  }}
+                  onConfirmGeneral={handleConfirmGeneral}
+                  onToast={showToast}
+                />
+              </ErrorBoundary>
             ) : section === "discover" ? (
-              <DiscoverView
-                onStarred={(msg) => showToast(msg)}
-                onSyncComplete={() => {
-                  refreshCounts();
-                  refreshBackupInfo();
-                }}
-                onToast={showToast}
-                onOpenSettings={() => setSection("settings")}
-              />
+              <ErrorBoundary key="discover" fallbackTitle="Discover view hit an error">
+                <DiscoverView
+                  onStarred={(msg) => showToast(msg)}
+                  onSyncComplete={() => {
+                    refreshCounts();
+                    refreshBackupInfo();
+                  }}
+                  onToast={showToast}
+                  onOpenSettings={() => setSection("settings")}
+                />
+              </ErrorBoundary>
             ) : section === "settings" ? (
-              <SettingsView
-                settings={settings}
-                appVersion={appVersion}
-                backupInfo={backupInfo}
-                ffmpegStatus={ffmpegStatus}
-                installingFfmpeg={installingFfmpeg}
-                ffmpegProgress={ffmpegProgress}
-                testingKey={testingKey}
-                updateInfo={updateInfo}
-                checkingUpdate={checkingUpdate}
-                installingUpdate={installingUpdate}
-                updateProgress={updateProgress}
-                updateError={updateError}
-                onChangeDraft={setSettings}
-                onSaveSettings={handleSaveSettings}
-                onTestKlipyKey={handleTestKlipyKey}
-                onExportBackup={handleExportBackup}
-                onRestoreBackup={handleRestoreBackup}
-                onRequestFactoryReset={() => setConfirmResetOpen(true)}
-                onInstallFfmpeg={handleInstallFfmpeg}
-                onCheckUpdate={handleCheckUpdate}
-                onInstallUpdate={handleInstallUpdate}
-                onOpenGitHub={handleOpenGitHub}
-              />
+              <ErrorBoundary key="settings" fallbackTitle="Settings view hit an error">
+                <SettingsView
+                  settings={settings}
+                  appVersion={updater.appVersion}
+                  backupInfo={backupInfo}
+                  ffmpegStatus={ffmpegStatus}
+                  installingFfmpeg={installingFfmpeg}
+                  ffmpegProgress={ffmpegProgress}
+                  testingKey={testingKey}
+                  updateInfo={updater.updateInfo}
+                  checkingUpdate={updater.checkingUpdate}
+                  installingUpdate={updater.installingUpdate}
+                  updateProgress={updater.updateProgress}
+                  updateError={updater.updateError}
+                  onChangeDraft={setSettings}
+                  onSaveSettings={handleSaveSettings}
+                  onTestKlipyKey={handleTestKlipyKey}
+                  onExportBackup={handleExportBackup}
+                  onRestoreBackup={handleRestoreBackup}
+                  onRequestFactoryReset={() => setConfirmResetOpen(true)}
+                  onInstallFfmpeg={handleInstallFfmpeg}
+                  onCheckUpdate={updater.handleCheckUpdate}
+                  onInstallUpdate={updater.handleInstallUpdate}
+                  onOpenGitHub={updater.handleOpenGitHub}
+                  onOpenLogs={updater.handleOpenLogs}
+                />
+              </ErrorBoundary>
             ) : section === "collections" && collections.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center text-center text-white/60">
                 <Stack size={32} weight="duotone" className="mb-2 text-violet-300/70" />
