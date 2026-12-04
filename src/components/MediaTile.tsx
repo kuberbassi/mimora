@@ -38,6 +38,18 @@ export const MediaTile = memo(function MediaTile({
 
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  const triggerCopiedBadge = () => {
+    setCopied(true);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copiedTimerRef.current = null;
+    }, 850);
+  };
 
   const isVideo = item.mimeType.startsWith("video/");
   const vibeMeta = VIBES.find((v) => v.id === item.primaryVibe);
@@ -49,6 +61,10 @@ export const MediaTile = memo(function MediaTile({
 
   useEffect(() => {
     return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
       const vid = videoRef.current;
       if (vid) {
         vid.pause();
@@ -68,7 +84,7 @@ export const MediaTile = memo(function MediaTile({
   const handleMouseLeave = () => {
     setHovered(false);
     dragOriginRef.current = null;
-    if (videoRef.current && !selected) {
+    if (videoRef.current && !alwaysAnimate && !selected) {
       videoRef.current.pause();
     }
   };
@@ -110,9 +126,8 @@ export const MediaTile = memo(function MediaTile({
       didDragRef.current = false;
       return;
     }
-    setCopied(true);
+    triggerCopiedBadge();
     onUse(item);
-    setTimeout(() => setCopied(false), 850);
   };
 
   const shouldAnimate = alwaysAnimate || hovered || selected;
@@ -203,9 +218,8 @@ export const MediaTile = memo(function MediaTile({
               whileTap={{ scale: 0.88 }}
               onClick={(e) => {
                 e.stopPropagation();
-                setCopied(true);
+                triggerCopiedBadge();
                 onCopyLink(item);
-                setTimeout(() => setCopied(false), 850);
               }}
               aria-label="Copy native GIF link"
               className="opacity-0 group-hover:opacity-100 transition-opacity rounded-full bg-black/65 p-1.5 text-violet-200 hover:text-white hover:bg-violet-600/80 border border-white/15"

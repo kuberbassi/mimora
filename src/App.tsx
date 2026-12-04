@@ -105,6 +105,7 @@ export function App() {
     liveMeme: 0,
     vibes: [],
   });
+  const [triageGeneralCount, setTriageGeneralCount] = useState(0);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [settings, setSettings] = useState<AppSettings>({
     shortcut: "CommandOrControl+Shift+G",
@@ -176,21 +177,35 @@ export function App() {
       if (seq !== refreshSeqRef.current) return;
       setCollections(cols);
 
-      if (section === "collections" && !selectedCollectionId) {
-        if (cols.length > 0) {
-          setSelectedCollectionId(cols[0].id);
-        } else {
-          setGifs([]);
-          setSearchSuggestion(null);
+      if (section === "collections") {
+        const hasValidSelection =
+          selectedCollectionId !== null && cols.some((c) => c.id === selectedCollectionId);
+        if (!hasValidSelection) {
+          if (cols.length > 0) {
+            setSelectedCollectionId(cols[0].id);
+          } else {
+            if (selectedCollectionId !== null) setSelectedCollectionId(null);
+            setGifs([]);
+            setSearchSuggestion(null);
+            getCategoryCounts(undefined, undefined)
+              .then((c) => {
+                if (seq !== refreshSeqRef.current) return;
+                setCounts(c);
+                const g = c.vibes.find((v) => v.vibe === "general")?.count ?? 0;
+                setTriageGeneralCount(g);
+              })
+              .catch(() => {});
+          }
+          return;
         }
-        return;
       }
 
       const sourceFilter = section === "local" ? "local" : undefined;
       const universeFilter =
         hasCategoryFilters && selectedUniverse !== "all" ? selectedUniverse : undefined;
+      const hasSubset = Boolean(universeFilter || sourceFilter);
 
-      const [res, catCounts] = await Promise.all([
+      const [res, catCounts, globalCounts] = await Promise.all([
         searchGifs({
           query: section === "triage" ? undefined : query,
           universe: universeFilter,
@@ -209,11 +224,15 @@ export function App() {
               : undefined,
         }),
         getCategoryCounts(universeFilter, sourceFilter),
+        hasSubset ? getCategoryCounts(undefined, undefined) : Promise.resolve(null),
       ]);
       if (seq !== refreshSeqRef.current) return;
       setGifs(res.items);
       setSearchSuggestion(res.suggestion);
       setCounts(catCounts);
+      const globalGeneral =
+        (globalCounts ?? catCounts).vibes.find((v) => v.vibe === "general")?.count ?? 0;
+      setTriageGeneralCount(globalGeneral);
       if (resetScroll && scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
       }
@@ -295,10 +314,20 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        e.key === "/" &&
+        tag !== "INPUT" &&
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT" &&
+        !target?.isContentEditable &&
+        searchInputRef.current
+      ) {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        searchInputRef.current.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -324,10 +353,22 @@ export function App() {
     const sourceFilter = activeSec === "local" ? "local" : undefined;
     const useCats = activeSec === "all" || activeSec === "local";
     const universeFilter = useCats && selectedUniverse !== "all" ? selectedUniverse : undefined;
-    getCategoryCounts(universeFilter, sourceFilter).then(setCounts).catch(() => {});
+    const hasSubset = Boolean(universeFilter || sourceFilter);
+    Promise.all([
+      getCategoryCounts(universeFilter, sourceFilter),
+      hasSubset ? getCategoryCounts(undefined, undefined) : Promise.resolve(null),
+    ])
+      .then(([catCounts, globalCounts]) => {
+        setCounts(catCounts);
+        const globalGeneral =
+          (globalCounts ?? catCounts).vibes.find((v) => v.vibe === "general")?.count ?? 0;
+        setTriageGeneralCount(globalGeneral);
+      })
+      .catch(() => {});
   }, [selectedUniverse]);
 
   const handleToggleFavorite = useCallback(async (item: GifItem) => {
+    const snapshot = gifsRef.current;
     const nextFav = !item.isFavorite;
     setGifs((prev) =>
       sectionRef.current === "favorites" && !nextFav
@@ -337,11 +378,7 @@ export function App() {
     try {
       await setFavorite(item.id, nextFav);
     } catch (err) {
-      setGifs((prev) =>
-        prev.some((g) => g.id === item.id)
-          ? prev.map((g) => (g.id === item.id ? { ...g, isFavorite: !nextFav } : g))
-          : [...prev, item]
-      );
+      setGifs(snapshot);
       showToast(String(err));
     }
   }, []);
@@ -511,7 +548,7 @@ export function App() {
     }
   };
 
-  const handleImportUrl = async (targetUrl: string, favorite = true, clearQuery = false) => {
+  const handleImportUrl = async (targetUrl: string, favorite = true, clearQuery = false): Promise<boolean> => {
     setImportingUrl(true);
     try {
       const item = await importFromUrl(targetUrl, favorite);
@@ -520,8 +557,10 @@ export function App() {
       showToast(`Imported "${item.title}"`);
       refreshBackupInfo();
       await refreshLibrary(true);
+      return true;
     } catch (e) {
       showToast(`Import failed: ${String(e)}`);
+      return false;
     } finally {
       setImportingUrl(false);
     }
@@ -529,8 +568,6 @@ export function App() {
 
   const countForVibe = (id: string) =>
     counts.vibes.find((v) => v.vibe === id)?.count ?? 0;
-
-  const generalCount = countForVibe("general");
 
   const pruneConfirmedGeneralId = useCallback((gifId: string) => {
     setConfirmedGeneralIds((prev) => {
@@ -559,11 +596,13 @@ export function App() {
     });
   };
 
-  const triageItems = gifs.filter((g) => !confirmedGeneralIds.has(g.id));
+  const triageItems = gifs.filter(
+    (g) => g.primaryVibe === "general" && !confirmedGeneralIds.has(g.id)
+  );
   const triageBadgeCount =
     section === "triage"
       ? triageItems.length
-      : Math.max(0, generalCount - confirmedGeneralIds.size);
+      : Math.max(0, triageGeneralCount - confirmedGeneralIds.size);
 
   const navItems: { id: NavSection; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "all", label: "Library", icon: <SquaresFour size={16} weight="duotone" /> },
@@ -833,14 +872,23 @@ export function App() {
                   }
                 }}
                 onRename={async (col, nextName) => {
-                  await renameCollection(col.id, nextName);
-                  refreshLibrary(false);
+                  try {
+                    await renameCollection(col.id, nextName);
+                    showToast(`Renamed pack to "${nextName}"`);
+                    await refreshLibrary(false);
+                  } catch (err) {
+                    showToast(`Could not rename collection: ${String(err)}`);
+                  }
                 }}
                 onDelete={async (col) => {
-                  await deleteCollection(col.id);
-                  if (selectedCollectionId === col.id) setSelectedCollectionId(null);
-                  showToast(`Deleted "${col.name}"`);
-                  refreshLibrary(true);
+                  try {
+                    await deleteCollection(col.id);
+                    if (selectedCollectionId === col.id) setSelectedCollectionId(null);
+                    showToast(`Deleted "${col.name}"`);
+                    await refreshLibrary(true);
+                  } catch (err) {
+                    showToast(`Could not delete collection: ${String(err)}`);
+                  }
                 }}
               />
             )}
@@ -901,19 +949,24 @@ export function App() {
                   items={triageItems}
                   onUpdated={(patch) => {
                     if (patch) {
-                      setGifs((prev) =>
-                        prev.map((g) =>
-                          g.id === patch.id
-                            ? {
-                                ...g,
-                                title: patch.title,
-                                universe: patch.universe,
-                                primaryVibe: patch.primaryVibe,
-                                isFavorite: patch.isFavorite,
-                              }
-                            : g
-                        )
-                      );
+                      if (patch.primaryVibe !== "general") {
+                        pruneConfirmedGeneralId(patch.id);
+                        setGifs((prev) => prev.filter((g) => g.id !== patch.id));
+                      } else {
+                        setGifs((prev) =>
+                          prev.map((g) =>
+                            g.id === patch.id
+                              ? {
+                                  ...g,
+                                  title: patch.title,
+                                  universe: patch.universe,
+                                  primaryVibe: patch.primaryVibe,
+                                  isFavorite: patch.isFavorite,
+                                }
+                              : g
+                          )
+                        );
+                      }
                       refreshCounts();
                     } else {
                       refreshLibrary(false);
@@ -1037,28 +1090,6 @@ export function App() {
           onClose={() => setEditingItem(null)}
           onSave={async (patch) => {
             const snapshot = gifsRef.current;
-            setEditingItem(null);
-            showToast("Saved changes");
-            setGifs((prev) =>
-              prev
-                .map((g) =>
-                  g.id === patch.id
-                    ? {
-                        ...g,
-                        title: patch.title,
-                        universe: patch.universe,
-                        primaryVibe: patch.primaryVibe,
-                        tags: patch.tags,
-                      }
-                    : g
-                )
-                .filter((g) => {
-                  if (!hasCategoryFilters) return true;
-                  if (selectedUniverse !== "all" && g.universe !== selectedUniverse) return false;
-                  if (selectedVibe !== "all" && g.primaryVibe !== selectedVibe) return false;
-                  return true;
-                })
-            );
             try {
               await updateGifMetadata(
                 patch.id,
@@ -1071,10 +1102,32 @@ export function App() {
                 await addToCollection(patch.collectionId, patch.id);
                 listCollections().then(setCollections).catch(() => {});
               }
+              setEditingItem(null);
+              setGifs((prev) =>
+                prev
+                  .map((g) =>
+                    g.id === patch.id
+                      ? {
+                          ...g,
+                          title: patch.title,
+                          universe: patch.universe,
+                          primaryVibe: patch.primaryVibe,
+                          tags: patch.tags,
+                        }
+                      : g
+                  )
+                  .filter((g) => {
+                    if (!hasCategoryFilters) return true;
+                    if (selectedUniverse !== "all" && g.universe !== selectedUniverse) return false;
+                    if (selectedVibe !== "all" && g.primaryVibe !== selectedVibe) return false;
+                    return true;
+                  })
+              );
               if (patch.primaryVibe !== "general") {
                 pruneConfirmedGeneralId(patch.id);
               }
               refreshCounts();
+              showToast("Saved changes");
             } catch (err) {
               setGifs(snapshot);
               showToast(String(err));
@@ -1082,14 +1135,15 @@ export function App() {
           }}
           onDelete={async (id) => {
             const snapshot = gifsRef.current;
-            setEditingItem(null);
-            pruneConfirmedGeneralId(id);
-            setGifs((prev) => prev.filter((g) => g.id !== id));
-            setCounts((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
-            showToast("Deleted reaction");
             try {
               await deleteGif(id);
+              setEditingItem(null);
+              pruneConfirmedGeneralId(id);
+              setGifs((prev) => prev.filter((g) => g.id !== id));
+              setCounts((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
+              listCollections().then(setCollections).catch(() => {});
               refreshCounts();
+              showToast("Deleted reaction");
             } catch (err) {
               setGifs(snapshot);
               refreshLibrary(false);

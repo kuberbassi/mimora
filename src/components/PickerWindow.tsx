@@ -224,6 +224,7 @@ export function PickerWindow() {
   }, []);
 
   const handleToggleFavorite = useCallback(async (item: GifItem) => {
+    const snapshot = items;
     const nextFav = !item.isFavorite;
     setItems((prev) =>
       liveStateRef.current.scope === "favorites" && !nextFav
@@ -233,14 +234,10 @@ export function PickerWindow() {
     try {
       await setFavorite(item.id, nextFav);
     } catch (err) {
-      setItems((prev) =>
-        prev.some((g) => g.id === item.id)
-          ? prev.map((g) => (g.id === item.id ? { ...g, isFavorite: !nextFav } : g))
-          : [...prev, item]
-      );
+      setItems(snapshot);
       console.error("Favorite toggle failed:", err);
     }
-  }, []);
+  }, [items]);
 
   const handleUseKlipy = async (item: ExternalGifResult) => {
     try {
@@ -265,6 +262,15 @@ export function PickerWindow() {
   };
 
   const activeCount = scope === "discover" ? klipy.results.length : items.length;
+  const clampedSelectedIdx = activeCount > 0 ? Math.min(selectedIdx, activeCount - 1) : 0;
+
+  useEffect(() => {
+    if (activeCount === 0 && selectedIdx !== 0) {
+      setSelectedIdx(0);
+    } else if (activeCount > 0 && selectedIdx >= activeCount) {
+      setSelectedIdx(activeCount - 1);
+    }
+  }, [activeCount, selectedIdx]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -288,24 +294,24 @@ export function PickerWindow() {
 
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(activeCount - 1, i + 1));
+      setSelectedIdx((i) => Math.min(activeCount - 1, Math.min(i, activeCount - 1) + 1));
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.max(0, i - 1));
+      setSelectedIdx((i) => Math.max(0, Math.min(i, activeCount - 1) - 1));
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(activeCount - 1, i + 4));
+      setSelectedIdx((i) => Math.min(activeCount - 1, Math.min(i, activeCount - 1) + 4));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.max(0, i - 4));
+      setSelectedIdx((i) => Math.max(0, Math.min(i, activeCount - 1) - 4));
     } else if (e.key === "Enter") {
       if ((e.target as HTMLElement)?.tagName === "BUTTON") return;
       e.preventDefault();
       if (scope === "discover") {
-        const picked = klipy.results[selectedIdx];
+        const picked = klipy.results[clampedSelectedIdx];
         if (picked) handleUseKlipy(picked);
       } else {
-        const picked = items[selectedIdx];
+        const picked = items[clampedSelectedIdx];
         if (picked) handleUseLibrary(picked);
       }
     }
@@ -504,13 +510,13 @@ export function PickerWindow() {
               items={klipy.results}
               variant="picker"
               scrollContainerRef={scrollContainerRef}
-              activeIndex={selectedIdx}
+              activeIndex={clampedSelectedIdx}
               hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}
               onEndReached={klipy.loadNextPage}
               getKey={(item, idx) => `${item.id}-${idx}`}
               renderItem={(item, idx) => {
                 const isStarred = klipy.isItemStarred(item.id);
-                const isSelected = idx === selectedIdx;
+                const isSelected = idx === clampedSelectedIdx;
                 const isCopied = copiedKlipyId === item.id;
                 return (
                   <div
@@ -580,14 +586,14 @@ export function PickerWindow() {
             items={items}
             variant="picker"
             scrollContainerRef={scrollContainerRef}
-            activeIndex={selectedIdx}
+            activeIndex={clampedSelectedIdx}
             getKey={(item) => item.id}
             renderItem={(item, idx) => (
               <MediaTile
                 item={item}
                 compact
                 alwaysAnimate={alwaysAnimateGrid}
-                selected={idx === selectedIdx}
+                selected={idx === clampedSelectedIdx}
                 onUse={handleUseLibrary}
                 onToggleFavorite={handleToggleFavorite}
               />

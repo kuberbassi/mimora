@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { mediaUrl, setFavorite, updateGifMetadata } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
+import { FlushableGifImg } from "./FlushableGifImg";
 import { VibeIcon } from "./VibeIcon";
 
 interface TriageViewProps {
@@ -44,14 +45,29 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
   const [favDraft, setFavDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  const current = items[index] ?? null;
+  const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
+  const current = items[safeIndex] ?? null;
 
   useEffect(() => {
-    if (index >= items.length && items.length > 0) {
+    if (items.length === 0 && index !== 0) {
+      setIndex(0);
+    } else if (items.length > 0 && index >= items.length) {
       setIndex(items.length - 1);
     }
   }, [items.length, index]);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    return () => {
+      if (vid) {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      }
+    };
+  }, [current?.id]);
 
   useEffect(() => {
     if (current) {
@@ -71,7 +87,13 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
     const nextVibe = vibeDraft;
     const nextFav = favDraft;
     const favChanged = nextFav !== current.isFavorite;
+    const tags = current.tags;
     try {
+      await Promise.all([
+        updateGifMetadata(targetId, cleanTitle, nextUniverse, nextVibe, tags),
+        favChanged ? setFavorite(targetId, nextFav) : Promise.resolve(nextFav),
+      ]);
+
       const vibeLabel = VIBES.find((v) => v.id === nextVibe)?.label ?? nextVibe;
       if (nextVibe === "general") {
         onConfirmGeneral(targetId);
@@ -85,11 +107,6 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
         primaryVibe: nextVibe,
         isFavorite: nextFav,
       });
-
-      await Promise.all([
-        updateGifMetadata(targetId, cleanTitle, nextUniverse, nextVibe, current.tags),
-        favChanged ? setFavorite(targetId, nextFav) : Promise.resolve(nextFav),
-      ]);
     } catch (err) {
       onToast(String(err));
       onUpdated();
@@ -101,13 +118,24 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!current) return;
-      const inInput = (e.target as HTMLElement)?.tagName === "INPUT";
-      if (inInput) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isEditable =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable);
+      if (isEditable) {
         if (e.key === "Escape") {
           titleInputRef.current?.blur();
         }
         return;
       }
+
+      if (saving) return;
 
       if (e.key >= "1" && e.key <= "9") {
         e.preventDefault();
@@ -115,10 +143,18 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
         if (vibe) setVibeDraft(vibe.id);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        setIndex((i) => (items.length > 0 ? (i + 1) % items.length : 0));
+        setIndex((i) => {
+          if (items.length <= 1) return 0;
+          const clamped = Math.min(i, items.length - 1);
+          return (clamped + 1) % items.length;
+        });
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setIndex((i) => (items.length > 0 ? (i - 1 + items.length) % items.length : 0));
+        setIndex((i) => {
+          if (items.length <= 1) return 0;
+          const clamped = Math.min(i, items.length - 1);
+          return (clamped - 1 + items.length) % items.length;
+        });
       } else if (e.key.toLowerCase() === "a") {
         e.preventDefault();
         setUniverseDraft("anime_cartoon");
@@ -200,6 +236,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
             >
               {isVideo ? (
                 <video
+                  ref={videoRef}
                   src={rawSrc}
                   autoPlay
                   loop
@@ -208,7 +245,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
                   className="max-h-full max-w-full rounded-2xl object-contain"
                 />
               ) : (
-                <img
+                <FlushableGifImg
                   src={rawSrc}
                   alt={current.title}
                   className="max-h-full max-w-full rounded-2xl object-contain"
@@ -220,8 +257,15 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
           <div className="mt-3 flex w-full items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setIndex((i) => (i - 1 + items.length) % items.length)}
-              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/80 hover:text-white"
+              disabled={items.length <= 1 || saving}
+              onClick={() =>
+                setIndex((i) => {
+                  if (items.length <= 1) return 0;
+                  const clamped = Math.min(i, items.length - 1);
+                  return (clamped - 1 + items.length) % items.length;
+                })
+              }
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/80 hover:text-white disabled:opacity-40"
             >
               <ArrowLeft size={13} weight="bold" /> Previous
             </button>
@@ -230,8 +274,15 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
             </span>
             <button
               type="button"
-              onClick={() => setIndex((i) => (i + 1) % items.length)}
-              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/80 hover:text-white"
+              disabled={items.length <= 1 || saving}
+              onClick={() =>
+                setIndex((i) => {
+                  if (items.length <= 1) return 0;
+                  const clamped = Math.min(i, items.length - 1);
+                  return (clamped + 1) % items.length;
+                })
+              }
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/80 hover:text-white disabled:opacity-40"
             >
               Skip <ArrowRight size={13} weight="bold" />
             </button>

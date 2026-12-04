@@ -82,9 +82,15 @@ describe("TriageView", () => {
         "me_irl",
         ["dragonball"]
       );
+      expect(onUpdated).toHaveBeenCalledWith({
+        id: "gif-1",
+        title: "Frieza Entrance",
+        universe: "anime_cartoon",
+        primaryVibe: "me_irl",
+        isFavorite: false,
+      });
     });
     expect(onConfirmGeneral).not.toHaveBeenCalled();
-    expect(onUpdated).toHaveBeenCalled();
   });
 
   it("invokes onConfirmGeneral when explicitly confirmed as General", async () => {
@@ -100,5 +106,72 @@ describe("TriageView", () => {
 
     fireEvent.click(screen.getByText("Confirm & Next (Enter)"));
     await waitFor(() => expect(onConfirmGeneral).toHaveBeenCalledWith("gif-1"));
+  });
+
+  it("does not increment sortedCount or call onUpdated when saving fails", async () => {
+    mockUpdate.mockRejectedValueOnce(new Error("DB busy"));
+    const onUpdated = vi.fn();
+    const onConfirmGeneral = vi.fn();
+    const onToast = vi.fn();
+
+    render(
+      <TriageView
+        items={SAMPLE_ITEMS}
+        onUpdated={onUpdated}
+        onConfirmGeneral={onConfirmGeneral}
+        onToast={onToast}
+      />
+    );
+
+    fireEvent.click(screen.getByText("Laugh"));
+    fireEvent.click(screen.getByText("Confirm & Next (Enter)"));
+
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith("Error: DB busy"));
+    expect(onConfirmGeneral).not.toHaveBeenCalled();
+    expect(onUpdated).toHaveBeenCalledWith();
+    expect(screen.queryByText(/1 sorted/i)).not.toBeInTheDocument();
+  });
+
+  it("ignores modifier chords and handles last-item removal without queue-clear flicker", async () => {
+    const twoItems: GifItem[] = [
+      SAMPLE_ITEMS[0],
+      {
+        ...SAMPLE_ITEMS[0],
+        id: "gif-2",
+        title: "Regulus Corneas",
+        filename: "regulus-corneas.gif",
+      },
+    ];
+    const onUpdated = vi.fn();
+    const { rerender } = render(
+      <TriageView
+        items={twoItems}
+        onUpdated={onUpdated}
+        onConfirmGeneral={vi.fn()}
+        onToast={vi.fn()}
+      />
+    );
+
+    // Ctrl+A must not trigger Anime shortcut
+    fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+    fireEvent.click(screen.getByText("Skip"));
+    expect(screen.getByText("regulus-corneas.gif")).toBeInTheDocument();
+
+    // Remove the last item (simulate parent filtering out sorted item)
+    fireEvent.click(screen.getByText("Laugh"));
+    fireEvent.click(screen.getByText("Confirm & Next (Enter)"));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalled());
+
+    rerender(
+      <TriageView
+        items={[twoItems[0]]}
+        onUpdated={onUpdated}
+        onConfirmGeneral={vi.fn()}
+        onToast={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByText("Triage Queue Clear")).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue("Frieza Entrance")).toBeInTheDocument();
   });
 });

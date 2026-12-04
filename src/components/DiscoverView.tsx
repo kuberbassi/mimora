@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { useKlipyGif } from "../api";
@@ -24,6 +24,15 @@ export function DiscoverView({
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const klipy = useKlipyDiscover({
     enabled: true,
@@ -44,7 +53,13 @@ export function DiscoverView({
     try {
       const mode = await useKlipyGif(item, false);
       setCopiedId(item.id);
-      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 850);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedId((prev) => (prev === item.id ? null : prev));
+        copiedTimerRef.current = null;
+      }, 850);
       onToast(
         mode === "link"
           ? `Copied KLIPY GIF URL for "${item.title}"`

@@ -87,6 +87,7 @@ export function EditReactionModal({
   const [vibe, setVibe] = useState("general");
   const [tagsText, setTagsText] = useState("");
   const [collectionId, setCollectionId] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (item) {
@@ -95,8 +96,41 @@ export function EditReactionModal({
       setVibe(item.primaryVibe || "general");
       setTagsText(item.tags.join(", "));
       setCollectionId(defaultCollectionId ?? "");
+      setBusy(false);
     }
   }, [item, defaultCollectionId]);
+
+  const cleanTitle = title.trim();
+
+  const submitSave = async () => {
+    if (!item || !cleanTitle || busy) return;
+    setBusy(true);
+    try {
+      await onSave({
+        id: item.id,
+        title: cleanTitle,
+        universe,
+        primaryVibe: vibe,
+        tags: tagsText
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean),
+        collectionId,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!item || busy) return;
+    setBusy(true);
+    try {
+      await onDelete(item.id);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <GlassModal open={Boolean(item)} onClose={onClose}>
@@ -116,6 +150,12 @@ export function EditReactionModal({
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitSave();
+            }
+          }}
           className="h-9 w-full rounded-xl liquid-pill px-3.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
         />
       </div>
@@ -168,6 +208,12 @@ export function EditReactionModal({
         <input
           value={tagsText}
           onChange={(e) => setTagsText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitSave();
+            }
+          }}
           className="h-9 w-full rounded-xl liquid-pill px-3.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-violet-400/50"
         />
       </div>
@@ -175,38 +221,28 @@ export function EditReactionModal({
       <div className="flex items-center justify-between pt-2">
         <button
           type="button"
-          onClick={() => item && onDelete(item.id)}
-          className="flex items-center gap-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/40 px-3.5 py-1.5 text-xs font-medium text-rose-200"
+          disabled={busy}
+          onClick={handleDelete}
+          className="flex items-center gap-1.5 rounded-full bg-rose-500/20 hover:bg-rose-500/40 px-3.5 py-1.5 text-xs font-medium text-rose-200 disabled:opacity-50"
         >
           <Trash size={14} weight="duotone" /> Remove
         </button>
         <div className="flex gap-2">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/80"
+            className="rounded-full liquid-pill px-4 py-1.5 text-xs font-medium text-white/80 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={() =>
-              item &&
-              onSave({
-                id: item.id,
-                title,
-                universe,
-                primaryVibe: vibe,
-                tags: tagsText
-                  .split(",")
-                  .map((t) => t.trim())
-                  .filter(Boolean),
-                collectionId,
-              })
-            }
-            className="rounded-full liquid-pill-active px-4 py-1.5 text-xs font-semibold text-white"
+            disabled={busy || !cleanTitle}
+            onClick={submitSave}
+            className="rounded-full liquid-pill-active px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
           >
-            Save
+            {busy ? "Saving..." : "Save"}
           </button>
         </div>
       </div>
@@ -218,7 +254,7 @@ interface ImportUrlModalProps {
   open: boolean;
   importing: boolean;
   onClose: () => void;
-  onImport: (url: string, favorite: boolean) => Promise<void>;
+  onImport: (url: string, favorite: boolean) => Promise<boolean>;
 }
 
 export function ImportUrlModal({
@@ -232,9 +268,11 @@ export function ImportUrlModal({
 
   const submit = async () => {
     const trimmed = urlInput.trim();
-    if (!trimmed) return;
-    await onImport(trimmed, favorite);
-    setUrlInput("");
+    if (!trimmed || importing) return;
+    const ok = await onImport(trimmed, favorite);
+    if (ok) {
+      setUrlInput("");
+    }
   };
 
   return (
