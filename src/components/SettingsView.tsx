@@ -395,8 +395,8 @@ export function SettingsView({
             onChange={(val) =>
               onSaveSettings({ ...settings, autoUpdateCheck: val }, true)
             }
-            label="Automatic update check"
-            description="Checks GitHub latest release cleanly in the background on launch"
+            label="Automatic updates"
+            description="Checks GitHub on launch and every 6 hours, then downloads and applies updates automatically"
           />
 
           <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-white/[0.06]">

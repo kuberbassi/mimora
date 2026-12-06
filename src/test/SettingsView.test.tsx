@@ -81,7 +81,7 @@ describe("SettingsView Updates & GitHub", () => {
     fireEvent.click(screen.getByText("Download & Install v0.2.0"));
     expect(onInstallUpdate).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByText("Automatic update check"));
+    fireEvent.click(screen.getByText("Automatic updates"));
     expect(onSaveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ autoUpdateCheck: false }),
       true

@@ -37,6 +37,8 @@ static MAIN_SPAWNING: AtomicBool = AtomicBool::new(false);
 static PICKER_SPAWNING: AtomicBool = AtomicBool::new(false);
 static PICKER_SHOULD_SHOW: AtomicBool = AtomicBool::new(false);
 static PICKER_READY: AtomicBool = AtomicBool::new(false);
+static UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
+static TRAY_STATUS_GEN: AtomicU64 = AtomicU64::new(0);
 
 pub struct AppState {
     pub db: Arc<Database>,
@@ -47,7 +49,26 @@ pub struct AppState {
     pub latest_update: Arc<Mutex<Option<updater::UpdateInfo>>>,
     pub tray_picker_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pub tray_startup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    pub tray_auto_update_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    pub tray_check_update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pub http: reqwest::Client,
+}
+
+struct UpdateBusyGuard;
+
+impl UpdateBusyGuard {
+    fn try_acquire() -> Option<Self> {
+        UPDATE_BUSY
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for UpdateBusyGuard {
+    fn drop(&mut self) {
+        UPDATE_BUSY.store(false, Ordering::SeqCst);
+    }
 }
 
 impl AppState {
@@ -100,6 +121,235 @@ pub(crate) fn update_tray_startup(app: &AppHandle, enabled: bool) {
             }
         }
     }
+}
+
+pub(crate) fn update_tray_auto_update(app: &AppHandle, enabled: bool) {
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(guard) = st.tray_auto_update_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let item_c = item.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = item_c.set_checked(enabled);
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn update_tray_check_status(app: &AppHandle, label: &str, enabled: bool) {
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(guard) = st.tray_check_update_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let item_c = item.clone();
+                let label_s = label.to_string();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = item_c.set_text(label_s);
+                    let _ = item_c.set_enabled(enabled);
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn update_tray_download_progress(app: &AppHandle, version: &str, stage: &str, percent: u8) {
+    let label = match stage {
+        "verifying" => format!("Verifying Update v{version}..."),
+        "launching" => format!("Applying Update v{version}..."),
+        _ => format!("Downloading v{version} ({percent}%)..."),
+    };
+    update_tray_check_status(app, &label, false);
+}
+
+fn idle_check_label(latest: Option<&updater::UpdateInfo>) -> String {
+    match latest {
+        Some(info) if info.update_available && info.download_url.is_some() => {
+            format!("Install Update v{}", info.latest_version)
+        }
+        _ => "Check for Updates".to_string(),
+    }
+}
+
+fn schedule_tray_status_reset(app: AppHandle) {
+    let gen_id = TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        if TRAY_STATUS_GEN.load(Ordering::SeqCst) != gen_id || UPDATE_BUSY.load(Ordering::Relaxed) {
+            return;
+        }
+        let cached = app
+            .try_state::<AppState>()
+            .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()));
+        let label = idle_check_label(cached.as_ref());
+        update_tray_check_status(&app, &label, true);
+    });
+}
+
+async fn apply_update_inner(app: &AppHandle, info: &updater::UpdateInfo) -> Result<(), String> {
+    let st = app
+        .try_state::<AppState>()
+        .ok_or_else(|| "Application state is unavailable".to_string())?;
+    let version = app.package_info().version.to_string();
+
+    TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("update-installing", true);
+    update_tray_download_progress(app, &info.latest_version, "downloading", 0);
+    logger::info(&format!(
+        "Downloading Mimora update v{} -> v{}",
+        version, info.latest_version
+    ));
+
+    let installer_path =
+        match updater::download_installer(app, &st.app_data_dir, info, &version).await {
+            Ok(p) => p,
+            Err(err) => {
+                logger::error(&format!("Update download failed: {err}"));
+                let _ = app.emit("update-installing", false);
+                let _ = app.emit("update-error", err.clone());
+                let fallback = idle_check_label(Some(info));
+                update_tray_check_status(app, &fallback, true);
+                return Err(err);
+            }
+        };
+
+    if let Err(err) = backup::write_auto_backup(&st.db, &st.app_data_dir) {
+        logger::error(&format!("Pre-update backup failed: {err}"));
+    }
+    let _ = st.db.checkpoint_wal();
+
+    if let Err(err) = updater::spawn_installer(&installer_path) {
+        logger::error(&format!("Installer launch failed: {err}"));
+        let _ = app.emit("update-installing", false);
+        let _ = app.emit("update-error", err.clone());
+        let fallback = idle_check_label(Some(info));
+        update_tray_check_status(app, &fallback, true);
+        return Err(err);
+    }
+
+    exit_app_cleanly(app);
+    Ok(())
+}
+
+pub(crate) async fn check_update_with_lock(app: &AppHandle) -> Result<updater::UpdateInfo, String> {
+    let _guard = UpdateBusyGuard::try_acquire()
+        .ok_or_else(|| "An update check or installation is already running".to_string())?;
+    let st = app
+        .try_state::<AppState>()
+        .ok_or_else(|| "Application state is unavailable".to_string())?;
+    let version = app.package_info().version.to_string();
+
+    TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("update-checking", true);
+    update_tray_check_status(app, "Checking for Updates...", false);
+
+    let res = updater::check_for_update(&st.http, &version).await;
+    let _ = app.emit("update-checking", false);
+
+    match res {
+        Ok(info) => {
+            if let Ok(mut guard) = st.latest_update.lock() {
+                *guard = Some(info.clone());
+            }
+            let _ = app.emit("update-checked", info.clone());
+            if info.update_available {
+                let _ = app.emit("update-available", info.clone());
+                let label = idle_check_label(Some(&info));
+                update_tray_check_status(app, &label, true);
+            } else {
+                update_tray_check_status(app, &format!("Up to date (v{version})"), true);
+                schedule_tray_status_reset(app.clone());
+            }
+            Ok(info)
+        }
+        Err(err) => {
+            update_tray_check_status(app, "Update Check Failed", true);
+            schedule_tray_status_reset(app.clone());
+            Err(err)
+        }
+    }
+}
+
+pub(crate) async fn install_update_with_lock(
+    app: &AppHandle,
+    info: &updater::UpdateInfo,
+) -> Result<(), String> {
+    let _guard = UpdateBusyGuard::try_acquire()
+        .ok_or_else(|| "An update check or installation is already running".to_string())?;
+    apply_update_inner(app, info).await
+}
+
+pub(crate) async fn run_update_cycle(
+    app: AppHandle,
+    auto_install_override: Option<bool>,
+    surface_errors: bool,
+) {
+    let Some(_guard) = UpdateBusyGuard::try_acquire() else {
+        return;
+    };
+    let Some(st) = app.try_state::<AppState>() else {
+        return;
+    };
+    let version = app.package_info().version.to_string();
+
+    TRAY_STATUS_GEN.fetch_add(1, Ordering::SeqCst);
+    let _ = app.emit("update-checking", true);
+    update_tray_check_status(&app, "Checking for Updates...", false);
+
+    let res = updater::check_for_update(&st.http, &version).await;
+    let _ = app.emit("update-checking", false);
+
+    let info = match res {
+        Ok(i) => i,
+        Err(err) => {
+            logger::warn(&format!("Update check failed: {err}"));
+            if surface_errors {
+                let _ = app.emit("update-error", err);
+                update_tray_check_status(&app, "Update Check Failed", true);
+                schedule_tray_status_reset(app);
+            } else {
+                let cached = st.latest_update.lock().ok().and_then(|g| g.clone());
+                let label = idle_check_label(cached.as_ref());
+                update_tray_check_status(&app, &label, true);
+            }
+            return;
+        }
+    };
+
+    if let Ok(mut guard) = st.latest_update.lock() {
+        *guard = Some(info.clone());
+    }
+    let _ = app.emit("update-checked", info.clone());
+
+    if !info.update_available {
+        if surface_errors {
+            update_tray_check_status(&app, &format!("Up to date (v{version})"), true);
+            schedule_tray_status_reset(app);
+        } else {
+            update_tray_check_status(&app, "Check for Updates", true);
+        }
+        return;
+    }
+
+    let auto_install = auto_install_override.unwrap_or_else(|| {
+        st.db
+            .get_settings()
+            .map(|s| s.auto_update_check)
+            .unwrap_or(false)
+    });
+
+    let _ = app.emit("update-available", info.clone());
+
+    if auto_install && info.download_url.is_some() {
+        let _ = apply_update_inner(&app, &info).await;
+    } else {
+        let label = idle_check_label(Some(&info));
+        update_tray_check_status(&app, &label, true);
+    }
+}
+
+pub(crate) fn trigger_auto_update_background(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        run_update_cycle(app, Some(true), false).await;
+    });
 }
 
 pub(crate) fn open_main_window(app: &AppHandle) {
@@ -675,6 +925,21 @@ pub fn run() {
                 settings.launch_at_startup,
                 None::<&str>,
             )?;
+            let auto_update_item = CheckMenuItem::with_id(
+                app,
+                "toggle_auto_update",
+                "Automatic Updates",
+                true,
+                settings.auto_update_check,
+                None::<&str>,
+            )?;
+            let check_update_item = MenuItem::with_id(
+                app,
+                "check_updates",
+                "Check for Updates",
+                true,
+                None::<&str>,
+            )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let version_item = MenuItem::with_id(
                 app,
@@ -694,6 +959,8 @@ pub fn run() {
                     &open_picker,
                     &sep1,
                     &startup_item,
+                    &auto_update_item,
+                    &check_update_item,
                     &sep2,
                     &version_item,
                     &github_item,
@@ -705,6 +972,8 @@ pub fn run() {
             let target_c = last_target.clone();
             let picker_menu_handle = Some(open_picker.clone());
             let startup_menu_handle = Some(startup_item.clone());
+            let auto_update_menu_handle = Some(auto_update_item.clone());
+            let check_update_menu_handle = Some(check_update_item.clone());
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::with_id(TRAY_ID)
                     .icon(icon)
@@ -792,6 +1061,43 @@ pub fn run() {
                                 }
                             });
                         }
+                        "toggle_auto_update" => {
+                            let app_c = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Some(st) = app_c.try_state::<AppState>() {
+                                    let mut next = st.db.get_settings().unwrap_or_default();
+                                    next.auto_update_check = !next.auto_update_check;
+                                    if let Err(err) = st.db.save_settings(&next) {
+                                        logger::warn(&format!("Failed to save auto-update setting: {err}"));
+                                        update_tray_auto_update(&app_c, !next.auto_update_check);
+                                        return;
+                                    }
+                                    let enabled = next.auto_update_check;
+                                    update_tray_auto_update(&app_c, enabled);
+                                    st.schedule_auto_backup();
+                                    let _ = app_c.emit("settings-changed", next);
+                                    if enabled {
+                                        run_update_cycle(app_c, Some(true), false).await;
+                                    }
+                                }
+                            });
+                        }
+                        "check_updates" => {
+                            let app_c = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let cached_ready = app_c
+                                    .try_state::<AppState>()
+                                    .and_then(|st| st.latest_update.lock().ok().and_then(|g| g.clone()))
+                                    .filter(|info| info.update_available && info.download_url.is_some());
+                                if let Some(info) = cached_ready {
+                                    if let Err(err) = install_update_with_lock(&app_c, &info).await {
+                                        logger::warn(&format!("Tray update install failed: {err}"));
+                                    }
+                                    return;
+                                }
+                                run_update_cycle(app_c, None, true).await;
+                            });
+                        }
                         "open_github" => {
                             let _ = updater::open_external_url(updater::REPO_URL);
                         }
@@ -801,20 +1107,20 @@ pub fn run() {
                     .build(app);
             }
 
-            if settings.auto_update_check {
+            {
                 let app_u = app.handle().clone();
-                let http_u = http.clone();
-                let ver_u = version;
-                let cache_u = latest_update.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-                    if let Ok(info) = updater::check_for_update(&http_u, &ver_u).await {
-                        if let Ok(mut guard) = cache_u.lock() {
-                            *guard = Some(info.clone());
+                    loop {
+                        let enabled = app_u
+                            .try_state::<AppState>()
+                            .and_then(|st| st.db.get_settings().ok())
+                            .map(|s| s.auto_update_check)
+                            .unwrap_or(false);
+                        if enabled {
+                            run_update_cycle(app_u.clone(), Some(true), false).await;
                         }
-                        if info.update_available {
-                            let _ = app_u.emit("update-available", info);
-                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(6 * 60 * 60)).await;
                     }
                 });
             }
@@ -829,6 +1135,8 @@ pub fn run() {
                 latest_update,
                 tray_picker_item: Mutex::new(picker_menu_handle),
                 tray_startup_item: Mutex::new(startup_menu_handle),
+                tray_auto_update_item: Mutex::new(auto_update_menu_handle),
+                tray_check_update_item: Mutex::new(check_update_menu_handle),
                 http,
             });
 

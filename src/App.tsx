@@ -165,7 +165,7 @@ export function App() {
     }, 3000);
   };
 
-  const updater = useUpdater(showToast);
+  const updater = useUpdater(showToast, settings.autoUpdateCheck);
 
   const refreshBackupInfo = () => {
     getBackupInfo().then(setBackupInfo).catch(() => {});

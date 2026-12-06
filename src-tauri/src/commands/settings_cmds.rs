@@ -2,7 +2,7 @@ use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
 use crate::updater::UpdateInfo;
-use crate::{backup, exit_app_cleanly, ffmpeg, logger, providers, register_shortcut, startup, updater, AppState};
+use crate::{backup, ffmpeg, logger, providers, register_shortcut, startup, updater, AppState};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -50,8 +50,13 @@ pub fn save_settings(
     }
     crate::update_tray_shortcut(&app, &clean.shortcut);
     crate::update_tray_startup(&app, clean.launch_at_startup);
+    crate::update_tray_auto_update(&app, clean.auto_update_check);
     state.schedule_auto_backup();
+    let turned_on_auto_update = !prev.auto_update_check && clean.auto_update_check;
     let _ = app.emit("settings-changed", clean);
+    if turned_on_auto_update {
+        crate::trigger_auto_update_background(app);
+    }
     Ok(())
 }
 
@@ -87,6 +92,7 @@ pub fn restore_backup(
         let _ = startup::set_enabled(settings.launch_at_startup);
         crate::update_tray_shortcut(&app, &settings.shortcut);
         crate::update_tray_startup(&app, settings.launch_at_startup);
+        crate::update_tray_auto_update(&app, settings.auto_update_check);
         let _ = app.emit("settings-changed", settings);
     }
     state.media_notify.notify_one();
@@ -107,6 +113,7 @@ pub fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), S
     let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
     crate::update_tray_shortcut(&app, &defaults.shortcut);
     crate::update_tray_startup(&app, defaults.launch_at_startup);
+    crate::update_tray_auto_update(&app, defaults.auto_update_check);
     let _ = app.emit("settings-changed", defaults);
     Ok(())
 }
@@ -144,38 +151,11 @@ pub fn get_cached_update(state: State<'_, AppState>) -> Option<UpdateInfo> {
 }
 
 #[tauri::command]
-pub async fn check_for_update(app: AppHandle, state: State<'_, AppState>) -> Result<UpdateInfo, String> {
-    let version = app.package_info().version.to_string();
-    let info = updater::check_for_update(&state.http, &version).await?;
-    if let Ok(mut guard) = state.latest_update.lock() {
-        *guard = Some(info.clone());
-    }
-    Ok(info)
+pub async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    crate::check_update_with_lock(&app).await
 }
 
 #[tauri::command]
-pub async fn download_and_install_update(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    info: UpdateInfo,
-) -> Result<(), String> {
-    let version = app.package_info().version.to_string();
-    logger::info(&format!(
-        "Downloading Mimora update v{} -> v{}",
-        version, info.latest_version
-    ));
-    let installer_path =
-        updater::download_installer(&app, &state.app_data_dir, &info, &version)
-            .await
-            .map_err(|e| {
-                logger::error(&format!("Update download failed: {e}"));
-                e
-            })?;
-    if let Err(err) = backup::write_auto_backup(&state.db, &state.app_data_dir) {
-        logger::error(&format!("Pre-update backup failed: {err}"));
-    }
-    let _ = state.db.checkpoint_wal();
-    updater::spawn_installer(&installer_path)?;
-    exit_app_cleanly(&app);
-    Ok(())
+pub async fn download_and_install_update(app: AppHandle, info: UpdateInfo) -> Result<(), String> {
+    crate::install_update_with_lock(&app, &info).await
 }
