@@ -55,7 +55,6 @@ pub async fn search_klipy(
     }
 
     let json: Value = res.json().await.map_err(|e| e.to_string())?;
-    let has_more = json["data"]["has_next"].as_bool().unwrap_or(false);
     let data = json["data"]["data"]
         .as_array()
         .or_else(|| json["data"].as_array())
@@ -74,11 +73,18 @@ pub async fn search_klipy(
             if !seen.insert(id.clone()) {
                 return None;
             }
-            let title = item["title"]
+            let raw_title = item["title"]
                 .as_str()
-                .or_else(|| item["slug"].as_str())
-                .unwrap_or("KLIPY GIF")
-                .to_string();
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let title = match raw_title {
+                Some(t) => t.to_string(),
+                None => item["slug"]
+                    .as_str()
+                    .map(|s| s.replace('-', " ").trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "KLIPY GIF".to_string()),
+            };
 
             let file_obj = &item["file"];
             // Use medium/HD GIF for crisp Discover previews instead of low-res sm
@@ -114,10 +120,11 @@ pub async fn search_klipy(
         })
         .collect();
 
-    Ok(ExternalSearchResponse {
-        has_more: has_more || results.len() >= per_page,
-        results,
-    })
+    let has_more = json["data"]["has_next"]
+        .as_bool()
+        .unwrap_or(results.len() >= per_page);
+
+    Ok(ExternalSearchResponse { has_more, results })
 }
 
 pub async fn download_to_temp(

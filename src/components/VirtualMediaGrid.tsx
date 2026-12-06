@@ -148,13 +148,14 @@ export function VirtualMediaGrid<T>({
   return (
     <div
       ref={scrollRef}
+      style={{ overflowAnchor: "none" }}
       className={
         variant === "picker"
           ? "relative z-10 flex-1 overflow-y-auto overscroll-contain p-3.5"
           : "flex-1 overflow-y-auto overscroll-contain px-1 pt-1 pr-2"
       }
     >
-      <div ref={contentRef} className="w-full pb-4">
+      <div ref={contentRef} style={{ overflowAnchor: "none" }} className="w-full pb-4">
         {topSpacer > 0 && <div style={{ height: topSpacer }} aria-hidden="true" />}
         <div
           className="grid"

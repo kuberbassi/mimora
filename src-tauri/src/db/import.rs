@@ -1,5 +1,5 @@
 use super::{attach_tag, sync_fts_row, Database, ImportSummary, SIDECAR};
-use crate::logic_engine::classify_and_tag;
+use crate::logic_engine::classify_and_tag_with_title;
 use crate::media::{compute_dhash, hamming_hex, TenorRef};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
@@ -92,6 +92,29 @@ impl Database {
         share_url: Option<&str>,
         extra_tags: &[String],
     ) -> Result<(String, bool), String> {
+        self.import_single_file_with_title(
+            src_path,
+            copy_to_library,
+            source_provider,
+            source_url,
+            share_url,
+            None,
+            extra_tags,
+        )
+    }
+
+    /// Imports a media item with an optional explicit title preserved from external metadata.
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_single_file_with_title(
+        &self,
+        src_path: &Path,
+        copy_to_library: bool,
+        source_provider: Option<&str>,
+        source_url: Option<&str>,
+        share_url: Option<&str>,
+        explicit_title: Option<&str>,
+        extra_tags: &[String],
+    ) -> Result<(String, bool), String> {
         let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
         let content_hash = hex::encode(Sha256::digest(&bytes));
 
@@ -123,16 +146,20 @@ impl Database {
         }
 
         let phash = compute_dhash(src_path);
-        if let Some(ref ph) = phash {
-            let mut ph_stmt = conn
-                .prepare_cached("SELECT id, phash FROM gifs WHERE phash IS NOT NULL")
-                .map_err(|e| e.to_string())?;
-            let mut rows = ph_stmt.query([]).map_err(|e| e.to_string())?;
-            while let Ok(Some(r)) = rows.next() {
-                let eid: String = r.get(0).unwrap_or_default();
-                let other_ph: String = r.get(1).unwrap_or_default();
-                if hamming_hex(ph, &other_ph) <= 4 {
-                    return Ok((eid, false));
+        // Skip fuzzy dHash dedup for explicit provider/URL saves so distinct remote GIFs never
+        // collide on dark or similar frames and silently adopt an unrelated local GIF's title.
+        if source_provider.is_none() {
+            if let Some(ref ph) = phash {
+                let mut ph_stmt = conn
+                    .prepare_cached("SELECT id, phash FROM gifs WHERE phash IS NOT NULL")
+                    .map_err(|e| e.to_string())?;
+                let mut rows = ph_stmt.query([]).map_err(|e| e.to_string())?;
+                while let Ok(Some(r)) = rows.next() {
+                    let eid: String = r.get(0).unwrap_or_default();
+                    let other_ph: String = r.get(1).unwrap_or_default();
+                    if hamming_hex(ph, &other_ph) <= 4 {
+                        return Ok((eid, false));
+                    }
                 }
             }
         }
@@ -165,7 +192,7 @@ impl Database {
             .map(|s| s.to_string())
             .or_else(|| tenor.as_ref().map(|t| t.share_gif()));
 
-        let classified = classify_and_tag(&filename, extra_tags);
+        let classified = classify_and_tag_with_title(&filename, explicit_title, extra_tags);
         let now = Utc::now().to_rfc3339();
 
         conn.execute(

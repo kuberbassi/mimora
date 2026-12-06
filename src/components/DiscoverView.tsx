@@ -133,7 +133,7 @@ export function DiscoverView({
           scrollContainerRef={scrollContainerRef}
           hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}
           onEndReached={klipy.loadNextPage}
-          getKey={(item, idx) => `${item.id}-${idx}`}
+          getKey={(item) => item.id}
           renderItem={(item) => {
             const isStarred = klipy.isItemStarred(item.id);
             const isCopied = copiedId === item.id;

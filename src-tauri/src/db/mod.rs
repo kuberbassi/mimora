@@ -648,4 +648,67 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn latest_added_ordering_and_explicit_title_preserved() {
+        let tmp = env::temp_dir().join(format!("mimora_order_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+
+        let first = tmp.join("first-reaction.gif");
+        let second = tmp.join("pa-san-ab12cd34.gif");
+        fs::write(&first, b"GIF89a_first").unwrap();
+        fs::write(&second, b"GIF89a_second").unwrap();
+
+        let (id_first, _) = db.import_single_file(&first, false, None, None, None, &[]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let (id_second, ins_second) = db
+            .import_single_file_with_title(
+                &second,
+                false,
+                Some("klipy"),
+                Some("https://static.klipy.com/pa-san.gif"),
+                Some("https://static.klipy.com/pa-san.gif"),
+                Some("PA-san Bocchi The Rock"),
+                &["bocchi".into()],
+            )
+            .unwrap();
+        assert!(ins_second);
+        assert_eq!(db.get_gif(&id_second).unwrap().title, "PA-san Bocchi The Rock");
+
+        // Latest added is first in Library even when older clip has higher use_count
+        db.record_usage(&id_first).unwrap();
+        let library = db.list_gifs(&GifQuery::default()).unwrap();
+        assert_eq!(library[0].id, id_second);
+        assert_eq!(library[1].id, id_first);
+
+        // Latest favorited is first in Favourites
+        db.set_favorite(&id_second, true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        db.set_favorite(&id_first, true).unwrap();
+        let favs = db
+            .list_gifs(&GifQuery {
+                favorites_only: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(favs[0].id, id_first);
+        assert_eq!(favs[1].id, id_second);
+
+        // Latest added to collection is first in Collections
+        let col = db.create_collection("Latest Order", "").unwrap();
+        db.add_to_collection(&col.id, &id_first).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        db.add_to_collection(&col.id, &id_second).unwrap();
+        let col_items = db
+            .list_gifs(&GifQuery {
+                collection_id: Some(&col.id),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(col_items[0].id, id_second);
+        assert_eq!(col_items[1].id, id_first);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

@@ -296,12 +296,13 @@ pub async fn star_klipy_gif(
 
     let temp_dir = state.db.media_dir.join("_tmp");
     let downloaded = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
-    let res = state.db.import_single_file(
+    let res = state.db.import_single_file_with_title(
         &downloaded,
         true,
         Some("klipy"),
         Some(&item.download_url),
         Some(&item.download_url),
+        Some(&item.title),
         &item.tags,
     );
     let _ = std::fs::remove_file(&downloaded);

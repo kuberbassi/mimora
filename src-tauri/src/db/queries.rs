@@ -65,9 +65,13 @@ impl Database {
             sql.push_str(&conds.join(" AND "));
         }
         sql.push_str(if q.recent_only {
-            " ORDER BY g.last_used_at DESC"
+            " ORDER BY g.last_used_at DESC, g.rowid DESC"
+        } else if q.favorites_only {
+            " ORDER BY f.created_at DESC, g.created_at DESC, g.rowid DESC"
+        } else if q.collection_id.is_some_and(|c| !c.is_empty()) {
+            " ORDER BY ci.added_at DESC, g.created_at DESC, g.rowid DESC"
         } else {
-            " ORDER BY is_fav DESC, g.use_count DESC, g.title COLLATE NOCASE ASC"
+            " ORDER BY g.created_at DESC, g.rowid DESC"
         });
         if fts_expr.is_none() {
             if let Some(lim) = q.limit {

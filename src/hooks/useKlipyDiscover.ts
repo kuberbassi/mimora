@@ -46,9 +46,18 @@ export function useKlipyDiscover({
   onSyncErrorRef.current = onSyncError;
   const onSyncCompleteRef = useRef(onSyncComplete);
   onSyncCompleteRef.current = onSyncComplete;
+  const debouncedQueryRef = useRef(query);
+  const resultsRef = useRef<ExternalGifResult[]>([]);
+  const fetchingRef = useRef(false);
+  const hasMoreRef = useRef(hasMore);
+  hasMoreRef.current = hasMore;
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
+    if (query === debouncedQueryRef.current) return;
     const t = setTimeout(() => {
+      debouncedQueryRef.current = query;
+      fetchingRef.current = false;
       setDebouncedQuery(query);
       setPage(1);
     }, debounceMs);
@@ -57,7 +66,9 @@ export function useKlipyDiscover({
 
   useEffect(() => {
     if (!enabled) return;
+    const seq = ++requestSeqRef.current;
     let cancelled = false;
+    fetchingRef.current = true;
     (async () => {
       if (page === 1) {
         setLoading(true);
@@ -67,18 +78,28 @@ export function useKlipyDiscover({
       setError(null);
       try {
         const res = await searchKlipyGifs(debouncedQuery, page);
-        if (cancelled) return;
-        setResults((prev) => {
-          if (page === 1) return res.results;
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...res.results.filter((r) => !seen.has(r.id))];
-        });
-        setHasMore(res.hasMore);
+        if (cancelled || seq !== requestSeqRef.current) return;
+        let nextHasMore = res.hasMore && res.results.length > 0;
+        if (page === 1) {
+          resultsRef.current = res.results;
+          setResults(res.results);
+        } else {
+          const seen = new Set(resultsRef.current.map((r) => r.id));
+          const added = res.results.filter((r) => !seen.has(r.id));
+          const nextList = added.length > 0 ? [...resultsRef.current, ...added] : resultsRef.current;
+          resultsRef.current = nextList;
+          setResults(nextList);
+          if (added.length === 0) {
+            nextHasMore = false;
+          }
+        }
+        hasMoreRef.current = nextHasMore;
+        setHasMore(nextHasMore);
         const urls = res.results.map((r) => r.downloadUrl);
         if (urls.length > 0) {
           matchOwnedUrls(urls)
             .then((matches) => {
-              if (cancelled) return;
+              if (cancelled || seq !== requestSeqRef.current) return;
               setStarredMap((prev) => {
                 const next = { ...prev };
                 for (const item of res.results) {
@@ -96,12 +117,13 @@ export function useKlipyDiscover({
             .catch(() => {});
         }
       } catch (e) {
-        if (!cancelled) {
+        if (!cancelled && seq === requestSeqRef.current) {
           setError(String(e));
           if (page === 1) setResults([]);
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && seq === requestSeqRef.current) {
+          fetchingRef.current = false;
           setLoading(false);
           setLoadingMore(false);
         }
@@ -193,12 +215,24 @@ export function useKlipyDiscover({
     []
   );
 
+  const loadNextPage = useCallback(() => {
+    if (fetchingRef.current || !hasMoreRef.current) return;
+    fetchingRef.current = true;
+    setPage((p) => p + 1);
+  }, []);
+
   const resetPagination = useCallback(() => {
+    fetchingRef.current = false;
+    hasMoreRef.current = false;
+    debouncedQueryRef.current = "";
     setPage(1);
     setDebouncedQuery("");
   }, []);
 
   const clearResults = useCallback(() => {
+    fetchingRef.current = false;
+    hasMoreRef.current = false;
+    resultsRef.current = [];
     setResults([]);
     setPage(1);
     setHasMore(false);
@@ -215,7 +249,7 @@ export function useKlipyDiscover({
     setError,
     starredMap,
     isItemStarred,
-    loadNextPage: () => setPage((p) => p + 1),
+    loadNextPage,
     resetPagination,
     clearResults,
     toggleStar,

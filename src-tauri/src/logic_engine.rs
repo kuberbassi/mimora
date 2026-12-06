@@ -311,6 +311,13 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+fn is_random_hex_suffix(raw: &str) -> bool {
+    raw.len() == 8
+        && raw.chars().all(|c| c.is_ascii_hexdigit())
+        && raw.chars().any(|c| c.is_ascii_alphabetic())
+        && raw.chars().any(|c| c.is_ascii_digit())
+}
+
 pub fn tokenize(input: &str) -> Vec<String> {
     let lower = decode_percent(input).to_lowercase();
     let stem = match lower.rsplit_once('.') {
@@ -320,7 +327,7 @@ pub fn tokenize(input: &str) -> Vec<String> {
 
     let mut tokens: Vec<String> = Vec::new();
     for raw in stem.split(|c: char| !c.is_alphanumeric()) {
-        if raw.is_empty() || NOISE_TOKENS.contains(&raw) {
+        if raw.is_empty() || NOISE_TOKENS.contains(&raw) || is_random_hex_suffix(raw) {
             continue;
         }
         if raw.len() >= 3 && raw.chars().all(|c| c.is_ascii_digit()) {
@@ -331,6 +338,20 @@ pub fn tokenize(input: &str) -> Vec<String> {
         }
     }
     tokens
+}
+
+pub fn normalize_explicit_title(raw: &str) -> Option<String> {
+    let cleaned = raw
+        .replace('_', " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = cleaned.trim().chars().take(160).collect::<String>();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
 }
 
 pub fn make_clean_title(filename: &str) -> String {
@@ -389,8 +410,21 @@ pub fn detect_universe(tokens: &[String], decoded_raw: &str) -> &'static str {
 }
 
 pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> ClassificationResult {
-    let decoded = decode_percent(filename_or_title);
-    let mut tokens = tokenize(filename_or_title);
+    classify_and_tag_with_title(filename_or_title, None, extra_tags)
+}
+
+pub fn classify_and_tag_with_title(
+    filename_or_title: &str,
+    explicit_title: Option<&str>,
+    extra_tags: &[String],
+) -> ClassificationResult {
+    let preferred_title = explicit_title.and_then(normalize_explicit_title);
+    let combined_text = match preferred_title.as_deref() {
+        Some(t) => format!("{t} {filename_or_title}"),
+        None => filename_or_title.to_string(),
+    };
+    let decoded = decode_percent(&combined_text);
+    let mut tokens = tokenize(&combined_text);
     for t in extra_tags {
         for sub in tokenize(t) {
             if !tokens.contains(&sub) {
@@ -441,7 +475,7 @@ pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> Class
     }
 
     ClassificationResult {
-        clean_title: make_clean_title(filename_or_title),
+        clean_title: preferred_title.unwrap_or_else(|| make_clean_title(filename_or_title)),
         universe: universe.to_string(),
         primary_vibe,
         auto_tags,
@@ -693,5 +727,19 @@ mod tests {
         });
         assert!(s > 0.0);
         assert_eq!(suggest_correction("gokku", &["goku".into()]), Some("goku".into()));
+    }
+
+    #[test]
+    fn explicit_klipy_title_and_hex_suffix_cleanup() {
+        let stripped = make_clean_title("umamusume-samba-02ff3f2e.gif");
+        assert_eq!(stripped, "Umamusume Samba");
+
+        let explicit = classify_and_tag_with_title(
+            "pa-san-96868008.gif",
+            Some("PA-san Bocchi The Rock"),
+            &["bocchi".into()],
+        );
+        assert_eq!(explicit.clean_title, "PA-san Bocchi The Rock");
+        assert_eq!(explicit.universe, "anime_cartoon");
     }
 }

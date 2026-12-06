@@ -88,4 +88,33 @@ describe("useKlipyDiscover", () => {
     await waitFor(() => expect(onSyncError).toHaveBeenCalled());
     expect(result.current.isItemStarred("klipy-42")).toBe(false);
   });
+
+  it("deduplicates pagination, prevents concurrent duplicate loads, and stops when a page adds zero new items", async () => {
+    const page2Item: ExternalGifResult = { ...SAMPLE_CLIP, id: "klipy-99", downloadUrl: "https://cdn.example/99.gif" };
+    mockSearch
+      .mockResolvedValueOnce({ results: [SAMPLE_CLIP], hasMore: true })
+      .mockResolvedValueOnce({ results: [page2Item], hasMore: true })
+      .mockResolvedValueOnce({ results: [page2Item], hasMore: true });
+
+    const { result } = renderHook(() => useKlipyDiscover({ enabled: true, query: "pa san", debounceMs: 50 }));
+    await waitFor(() => expect(result.current.results).toHaveLength(1));
+
+    // Double call to loadNextPage must only trigger page 2 once
+    act(() => {
+      result.current.loadNextPage();
+      result.current.loadNextPage();
+    });
+
+    await waitFor(() => expect(result.current.results).toHaveLength(2));
+    expect(mockSearch).toHaveBeenCalledTimes(2);
+    expect(mockSearch).toHaveBeenNthCalledWith(2, "pa san", 2);
+
+    // Next page returns only duplicates: should stop pagination cleanly without jumping back to page 1
+    act(() => {
+      result.current.loadNextPage();
+    });
+    await waitFor(() => expect(mockSearch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.results.map((r) => r.id)).toEqual(["klipy-42", "klipy-99"]);
+  });
 });

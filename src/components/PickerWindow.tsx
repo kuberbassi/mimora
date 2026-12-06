@@ -513,7 +513,7 @@ export function PickerWindow() {
               activeIndex={clampedSelectedIdx}
               hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}
               onEndReached={klipy.loadNextPage}
-              getKey={(item, idx) => `${item.id}-${idx}`}
+              getKey={(item) => item.id}
               renderItem={(item, idx) => {
                 const isStarred = klipy.isItemStarred(item.id);
                 const isSelected = idx === clampedSelectedIdx;
