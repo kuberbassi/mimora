@@ -1,6 +1,6 @@
 [package]
 name = "mimora"
-version = "0.1.5"
+version = "0.1.6"
 description = "Mimora - Local-first universal GIF and reaction library"
 authors = ["Kuber Bassi"]
 edition = "2021"
@@ -42,6 +42,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Memory",
   "Win32_System_Ole",
+  "Win32_System_Registry",
   "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",

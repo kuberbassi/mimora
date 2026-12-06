@@ -70,6 +70,7 @@ beforeEach(() => {
         klipyApiKey: "",
         alwaysAnimateGrid: true,
         autoUpdateCheck: false,
+        launchAtStartup: false,
       };
     }
     if (cmd === "get_ffmpeg_status") return { installed: true, path: "ffmpeg.exe", source: "app" };

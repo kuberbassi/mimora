@@ -21,6 +21,7 @@ impl Database {
                 "klipy_api_key" => s.klipy_api_key = secrets::unprotect(&v),
                 "always_animate_grid" => s.always_animate_grid = v == "true",
                 "auto_update_check" => s.auto_update_check = v == "true",
+                "launch_at_startup" => s.launch_at_startup = v == "true",
                 _ => {}
             }
         }
@@ -38,6 +39,7 @@ impl Database {
             ("klipy_api_key", protected_key),
             ("always_animate_grid", s.always_animate_grid.to_string()),
             ("auto_update_check", s.auto_update_check.to_string()),
+            ("launch_at_startup", s.launch_at_startup.to_string()),
         ];
         for (k, v) in pairs {
             conn.execute(

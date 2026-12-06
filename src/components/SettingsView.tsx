@@ -151,6 +151,15 @@ export function SettingsView({
             />
 
             <LiquidToggle
+              checked={settings.launchAtStartup}
+              onChange={(val) =>
+                onSaveSettings({ ...settings, launchAtStartup: val }, true)
+              }
+              label="Start with Windows"
+              description="Launches Mimora silently in the tray when you sign in"
+            />
+
+            <LiquidToggle
               checked={settings.alwaysAnimateGrid}
               onChange={(val) =>
                 onSaveSettings({ ...settings, alwaysAnimateGrid: val }, true)

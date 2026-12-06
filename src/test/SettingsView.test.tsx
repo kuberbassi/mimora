@@ -11,6 +11,7 @@ const BASE_SETTINGS: AppSettings = {
   klipyApiKey: "",
   alwaysAnimateGrid: true,
   autoUpdateCheck: true,
+  launchAtStartup: false,
 };
 
 afterEach(() => {
@@ -83,6 +84,12 @@ describe("SettingsView Updates & GitHub", () => {
     fireEvent.click(screen.getByText("Automatic update check"));
     expect(onSaveSettings).toHaveBeenCalledWith(
       expect.objectContaining({ autoUpdateCheck: false }),
+      true
+    );
+
+    fireEvent.click(screen.getByText("Start with Windows"));
+    expect(onSaveSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ launchAtStartup: true }),
       true
     );
   });

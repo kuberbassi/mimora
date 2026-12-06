@@ -33,6 +33,7 @@ beforeEach(() => {
         klipyApiKey: "",
         alwaysAnimateGrid: true,
         autoUpdateCheck: true,
+        launchAtStartup: false,
       };
     }
     if (cmd === "search_gifs") {

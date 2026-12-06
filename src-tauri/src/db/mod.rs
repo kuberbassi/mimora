@@ -98,6 +98,8 @@ pub struct AppSettings {
     pub always_animate_grid: bool,
     #[serde(default = "default_true")]
     pub auto_update_check: bool,
+    #[serde(default)]
+    pub launch_at_startup: bool,
 }
 
 impl Default for AppSettings {
@@ -110,6 +112,7 @@ impl Default for AppSettings {
             klipy_api_key: String::new(),
             always_animate_grid: true,
             auto_update_check: true,
+            launch_at_startup: false,
         }
     }
 }

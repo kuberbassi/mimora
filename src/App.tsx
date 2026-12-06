@@ -115,6 +115,7 @@ export function App() {
     klipyApiKey: "",
     alwaysAnimateGrid: true,
     autoUpdateCheck: true,
+    launchAtStartup: false,
   });
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({

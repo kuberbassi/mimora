@@ -101,6 +101,7 @@ export interface AppSettings {
   klipyApiKey: string;
   alwaysAnimateGrid: boolean;
   autoUpdateCheck: boolean;
+  launchAtStartup: boolean;
 }
 
 export interface UpdateInfo {

@@ -8,6 +8,7 @@ mod logic_engine;
 mod media;
 mod providers;
 mod secrets;
+mod startup;
 mod updater;
 mod webview_opt;
 
@@ -18,15 +19,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Notify;
 
+const TRAY_ID: &str = "mimora-tray";
+
 static ALLOW_EXIT: AtomicBool = AtomicBool::new(false);
 static PICKER_GEN: AtomicU64 = AtomicU64::new(0);
+static TRAY_LEFT_GEN: AtomicU64 = AtomicU64::new(0);
+static TRAY_SUPPRESS_LEFT_UP: AtomicBool = AtomicBool::new(false);
 static MAIN_MINIMIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_SPAWNING: AtomicBool = AtomicBool::new(false);
 static PICKER_SPAWNING: AtomicBool = AtomicBool::new(false);
@@ -41,6 +46,7 @@ pub struct AppState {
     pub last_target: Arc<Mutex<ForegroundTarget>>,
     pub latest_update: Arc<Mutex<Option<updater::UpdateInfo>>>,
     pub tray_picker_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    pub tray_startup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pub http: reqwest::Client,
 }
 
@@ -78,6 +84,19 @@ pub(crate) fn update_tray_shortcut(app: &AppHandle, shortcut: &str) {
             if let Some(item) = guard.as_ref() {
                 let label = format!("Quick Picker ({})", shortcut.replace("CommandOrControl", "Ctrl"));
                 let _ = item.set_text(label);
+            }
+        }
+    }
+}
+
+pub(crate) fn update_tray_startup(app: &AppHandle, enabled: bool) {
+    if let Some(st) = app.try_state::<AppState>() {
+        if let Ok(guard) = st.tray_startup_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let item_c = item.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = item_c.set_checked(enabled);
+                });
             }
         }
     }
@@ -122,7 +141,7 @@ pub(crate) fn open_main_window(app: &AppHandle) {
     // Always build WebviewWindows off the Win32 UI thread so WebView2 COM init cannot deadlock.
     let app_spawn = app.clone();
     tauri::async_runtime::spawn(async move {
-        match WebviewWindowBuilder::from_config(&app_spawn, &cfg).and_then(|b| b.build()) {
+        match WebviewWindowBuilder::from_config(&app_spawn, &cfg).and_then(|b| b.visible(true).build()) {
             Ok(w) => {
                 let _ = w.show();
                 let _ = w.set_focus();
@@ -575,8 +594,10 @@ pub fn run() {
     configure_webview2_memory_args();
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            open_main_window(app);
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if !startup::has_autostart_arg(argv) {
+                open_main_window(app);
+            }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -627,6 +648,11 @@ pub fn run() {
             spawn_backup_worker(db.clone(), data_dir.clone(), backup_notify.clone());
 
             let settings = db.get_settings().unwrap_or_default();
+            if settings.launch_at_startup && !cfg!(debug_assertions) {
+                if let Err(err) = startup::set_enabled(true) {
+                    logger::warn(&format!("Failed to sync Windows startup entry: {err}"));
+                }
+            }
             if let Err(err) = register_shortcut(app.handle(), &settings.shortcut, last_target.clone()) {
                 logger::warn(&format!("Global shortcut registration failed: {err}"));
             }
@@ -641,6 +667,15 @@ pub fn run() {
                 None::<&str>,
             )?;
             let sep1 = PredefinedMenuItem::separator(app)?;
+            let startup_item = CheckMenuItem::with_id(
+                app,
+                "toggle_startup",
+                "Start with Windows",
+                true,
+                settings.launch_at_startup,
+                None::<&str>,
+            )?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
             let version_item = MenuItem::with_id(
                 app,
                 "version_info",
@@ -650,7 +685,7 @@ pub fn run() {
             )?;
             let github_item =
                 MenuItem::with_id(app, "open_github", "GitHub Repository", true, None::<&str>)?;
-            let sep2 = PredefinedMenuItem::separator(app)?;
+            let sep3 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Mimora", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
@@ -658,33 +693,105 @@ pub fn run() {
                     &open_main,
                     &open_picker,
                     &sep1,
+                    &startup_item,
+                    &sep2,
                     &version_item,
                     &github_item,
-                    &sep2,
+                    &sep3,
                     &quit,
                 ],
             )?;
 
             let target_c = last_target.clone();
             let picker_menu_handle = Some(open_picker.clone());
+            let startup_menu_handle = Some(startup_item.clone());
             if let Some(icon) = app.default_window_icon().cloned() {
-                let _ = TrayIconBuilder::new()
+                let _ = TrayIconBuilder::with_id(TRAY_ID)
                     .icon(icon)
                     .menu(&menu)
+                    .show_menu_on_left_click(false)
                     .tooltip(format!("Mimora v{version} - Local GIF Library"))
-                    .on_tray_icon_event(|tray, event| {
-                        if let TrayIconEvent::Click {
+                    .on_tray_icon_event(|tray, event| match event {
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Down,
+                            ..
+                        } => {
+                            TRAY_SUPPRESS_LEFT_UP.store(false, Ordering::SeqCst);
+                            TRAY_LEFT_GEN.fetch_add(1, Ordering::SeqCst);
+                        }
+                        TrayIconEvent::Click {
                             button: MouseButton::Left,
                             button_state: MouseButtonState::Up,
                             ..
-                        } = event
-                        {
+                        } => {
+                            if TRAY_SUPPRESS_LEFT_UP.swap(false, Ordering::SeqCst) {
+                                return;
+                            }
+                            let gen_id = TRAY_LEFT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                            let app_c = tray.app_handle().clone();
+                            let wait_ms = startup::double_click_delay_ms();
+                            tauri::async_runtime::spawn(async move {
+                                tokio::time::sleep(std::time::Duration::from_millis(wait_ms)).await;
+                                if TRAY_LEFT_GEN.load(Ordering::SeqCst) != gen_id {
+                                    return;
+                                }
+                                let _ = tokio::task::spawn_blocking(move || {
+                                    if let Some(t) = app_c.tray_by_id(TRAY_ID) {
+                                        let _ = t.with_inner_tray_icon(|inner| {
+                                            #[cfg(windows)]
+                                            inner.show_menu();
+                                            #[cfg(not(windows))]
+                                            let _ = inner;
+                                        });
+                                    }
+                                })
+                                .await;
+                            });
+                        }
+                        TrayIconEvent::Click {
+                            button: MouseButton::Right,
+                            ..
+                        } => {
+                            TRAY_LEFT_GEN.fetch_add(1, Ordering::SeqCst);
+                            TRAY_SUPPRESS_LEFT_UP.store(false, Ordering::SeqCst);
+                        }
+                        TrayIconEvent::DoubleClick {
+                            button: MouseButton::Left,
+                            ..
+                        } => {
+                            TRAY_LEFT_GEN.fetch_add(1, Ordering::SeqCst);
+                            TRAY_SUPPRESS_LEFT_UP.store(true, Ordering::SeqCst);
                             open_main_window(tray.app_handle());
                         }
+                        _ => {}
                     })
                     .on_menu_event(move |app, event| match event.id.as_ref() {
                         "open_main" => open_main_window(app),
                         "open_picker" => toggle_picker_window(app, &target_c),
+                        "toggle_startup" => {
+                            let app_c = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                if let Some(st) = app_c.try_state::<AppState>() {
+                                    let mut next = st.db.get_settings().unwrap_or_default();
+                                    next.launch_at_startup = !next.launch_at_startup;
+                                    if let Err(err) = startup::set_enabled(next.launch_at_startup) {
+                                        logger::warn(&format!("Failed to update Windows startup entry: {err}"));
+                                        update_tray_startup(&app_c, !next.launch_at_startup);
+                                        return;
+                                    }
+                                    if let Err(err) = st.db.save_settings(&next) {
+                                        logger::warn(&format!("Failed to save startup setting: {err}"));
+                                        let _ = startup::set_enabled(!next.launch_at_startup);
+                                        update_tray_startup(&app_c, !next.launch_at_startup);
+                                        return;
+                                    }
+                                    update_tray_startup(&app_c, next.launch_at_startup);
+                                    st.schedule_auto_backup();
+                                    let _ = app_c.emit("settings-changed", next);
+                                }
+                            });
+                        }
                         "open_github" => {
                             let _ = updater::open_external_url(updater::REPO_URL);
                         }
@@ -721,8 +828,20 @@ pub fn run() {
                 last_target,
                 latest_update,
                 tray_picker_item: Mutex::new(picker_menu_handle),
+                tray_startup_item: Mutex::new(startup_menu_handle),
                 http,
             });
+
+            if let Some(main_win) = app.get_webview_window("main") {
+                if startup::has_autostart_arg(std::env::args()) {
+                    let _ = main_win.hide();
+                    webview_opt::suspend_for_idle(&main_win);
+                    trim_working_set();
+                } else {
+                    let _ = main_win.show();
+                    let _ = main_win.set_focus();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

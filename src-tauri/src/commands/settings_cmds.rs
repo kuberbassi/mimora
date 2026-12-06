@@ -2,7 +2,7 @@ use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
 use crate::updater::UpdateInfo;
-use crate::{backup, exit_app_cleanly, ffmpeg, logger, providers, register_shortcut, updater, AppState};
+use crate::{backup, exit_app_cleanly, ffmpeg, logger, providers, register_shortcut, startup, updater, AppState};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -35,8 +35,21 @@ pub fn save_settings(
         let _ = register_shortcut(&app, &prev.shortcut, state.last_target.clone());
         return Err(err);
     }
-    state.db.save_settings(&clean)?;
+    if prev.launch_at_startup != clean.launch_at_startup || !cfg!(debug_assertions) {
+        if let Err(err) = startup::set_enabled(clean.launch_at_startup) {
+            let _ = register_shortcut(&app, &prev.shortcut, state.last_target.clone());
+            return Err(err);
+        }
+    }
+    if let Err(err) = state.db.save_settings(&clean) {
+        let _ = register_shortcut(&app, &prev.shortcut, state.last_target.clone());
+        if prev.launch_at_startup != clean.launch_at_startup {
+            let _ = startup::set_enabled(prev.launch_at_startup);
+        }
+        return Err(err);
+    }
     crate::update_tray_shortcut(&app, &clean.shortcut);
+    crate::update_tray_startup(&app, clean.launch_at_startup);
     state.schedule_auto_backup();
     let _ = app.emit("settings-changed", clean);
     Ok(())
@@ -71,7 +84,9 @@ pub fn restore_backup(
     }
     if let Ok(settings) = state.db.get_settings() {
         let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+        let _ = startup::set_enabled(settings.launch_at_startup);
         crate::update_tray_shortcut(&app, &settings.shortcut);
+        crate::update_tray_startup(&app, settings.launch_at_startup);
         let _ = app.emit("settings-changed", settings);
     }
     state.media_notify.notify_one();
@@ -88,8 +103,10 @@ pub fn factory_reset(app: AppHandle, state: State<'_, AppState>) -> Result<(), S
     }
     updater::cleanup_updates_dir(&state.app_data_dir);
     let defaults = AppSettings::default();
+    let _ = startup::set_enabled(defaults.launch_at_startup);
     let _ = register_shortcut(&app, &defaults.shortcut, state.last_target.clone());
     crate::update_tray_shortcut(&app, &defaults.shortcut);
+    crate::update_tray_startup(&app, defaults.launch_at_startup);
     let _ = app.emit("settings-changed", defaults);
     Ok(())
 }

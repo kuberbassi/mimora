@@ -465,6 +465,7 @@ mod tests {
         let settings = AppSettings {
             klipy_api_key: "test-klipy-secret-123".into(),
             close_to_tray: true,
+            launch_at_startup: true,
             ..Default::default()
         };
         db.save_settings(&settings).unwrap();
@@ -492,6 +493,7 @@ mod tests {
         assert_eq!(summary.collections_restored, 1);
         assert!(summary.api_key_restored);
         assert_eq!(db.get_settings().unwrap().klipy_api_key, "test-klipy-secret-123");
+        assert!(db.get_settings().unwrap().launch_at_startup);
         assert_eq!(db.total_count().unwrap(), 1);
         assert!(db.get_gif(&gif_id).unwrap().is_favorite);
 
@@ -518,6 +520,7 @@ mod tests {
         assert!(legacy_summary.api_key_restored);
         assert!(db.get_settings().unwrap().always_animate_grid);
         assert!(db.get_settings().unwrap().auto_update_check);
+        assert!(!db.get_settings().unwrap().launch_at_startup);
 
         let _ = fs::remove_dir_all(&tmp);
     }
