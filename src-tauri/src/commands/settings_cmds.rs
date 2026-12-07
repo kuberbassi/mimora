@@ -2,7 +2,7 @@ use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
 use crate::updater::UpdateInfo;
-use crate::{backup, ffmpeg, logger, providers, register_shortcut, startup, updater, AppState};
+use crate::{backup, ffmpeg, logger, register_shortcut, startup, updater, AppState};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -26,7 +26,6 @@ pub fn save_settings(
     }
     let clean = AppSettings {
         shortcut,
-        klipy_api_key: settings.klipy_api_key.trim().to_string(),
         ..settings
     };
 
@@ -58,13 +57,6 @@ pub fn save_settings(
         crate::trigger_auto_update_background(app);
     }
     Ok(())
-}
-
-#[tauri::command]
-pub async fn test_klipy_key(state: State<'_, AppState>, api_key: String) -> Result<bool, String> {
-    let customer_id = state.db.get_or_create_klipy_customer_id().ok();
-    let res = providers::search_klipy(&state.http, &api_key, "", 1, 8, customer_id.as_deref()).await?;
-    Ok(!res.results.is_empty())
 }
 
 #[tauri::command]
