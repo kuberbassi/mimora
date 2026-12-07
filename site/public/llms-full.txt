@@ -1,0 +1,49 @@
+# Mimora - Complete Product & Architecture Reference
+
+Official Website: https://mimora.kuberbassi.com
+Source Repository: https://github.com/kuberbassi/mimora
+Releases: https://github.com/kuberbassi/mimora/releases/latest
+Platform: Windows 11 (x64 NSIS Setup EXE & MSI)
+
+## Overview
+
+Mimora is a local-first desktop reaction library and global Quick Picker for Windows 11 built with Tauri 2, Rust, React 19, TypeScript, Tailwind CSS v4, Motion, and SQLite (WAL + FTS5). Designed around a frosted Liquid Glass interface, it replaces slow browser bookmark folders and scattered local downloads with sub-millisecond search, one-key mood triage, smart target-aware pasting, and optional KLIPY GIF discovery.
+
+## Core Features
+
+1. Global Quick Picker (`Ctrl + Shift + G`)
+   - Captures the active target window HWND before appearing.
+   - Supports scope cycling (`Library`, `Local`, `Favs`, `Recent`, `Discover`), category filtering, arrow navigation, `Enter` to paste cleanly into the previous app, and native drag-and-drop.
+   - Automatically hides, trims WebView2 working-set memory, and destroys idle background windows when dismissed.
+
+2. App-Aware Paste Modes (`Smart`, `Native GIF Link`, `MP4 Loop`, `GIF File`)
+   - Smart mode detects target foreground processes: pastes clean source `.gif` links for Discord, looping `.mp4` video files for WhatsApp & Telegram, and raw `.gif` files for general Windows apps.
+   - Includes an optional 1-click offline FFmpeg sidecar downloader stored strictly in app data and cleanly removed on Factory Reset.
+
+3. Zero-AI Local Tokenizer & 15 Mood Categories
+   - Classifies imported files, folders, and Tenor/KLIPY/URL drops offline into `Anime & Cartoons` or `Live & Memes`.
+   - Assigns primary mood from 15 categories: `Laugh`, `Fun`, `Hype`, `Love`, `Rage`, `Shock`, `Shade`, `Serious`, `Tired`, `Relax`, `Dead`, `Sad`, `Reply`, `Me IRL`, and `General`.
+   - One-key Triage view lets users sort untriaged reactions with `1-9`, `A`/`L` (universe), `F` (favorite), `N` (rename), and `Enter` to confirm & advance.
+
+4. Memory & Windows 11 Autostart Engineering
+   - Launches cleanly with `--autostart` at Windows sign-in with zero WebView2 processes created (`"create": false` on both main and picker windows), keeping tray memory around ~8.6 MB RAM.
+   - Virtualized `VirtualMediaGrid` unmounts offscreen cards and flushes Chromium bitmap buffers (`FlushableGifImg`) during scrolling.
+
+5. KLIPY Production Discover Integration
+   - Integrates KLIPY GIF API v1 (`api.klipy.com/api/v1`) with `Powered by KLIPY` branding, direct CDN previews, persistent anonymous `customer_id`, infinite scroll deduplication, and optimistic 0 ms Star-to-Favourites persistence.
+   - Public installers bundle an approved production key via CI build environment (`MIMORA_KLIPY_API_KEY`), with optional custom user key override stored encrypted via Windows DPAPI.
+
+6. Backup, Privacy & Auto-Updates
+   - Portable `.zip` export and restore containing metadata, custom collections, settings, encrypted/preserved API keys, and local media files.
+   - Optional automatic background updater checking GitHub Releases with SHA-256 verification and silent/passive upgrade launching.
+
+## About the Creator: Kuber Bassi
+
+- Full Name: Kuber Bassi
+- Profession: Independent Software Engineer & Digital Product Creator
+- Creative Background: Musician and guitarist sharing original releases, guitar covers, and live performances alongside engineering work focused on fast, simple, useful desktop and web software.
+- Location: New Delhi, India
+- Personal Website: https://kuberbassi.com
+- Email: me@kuberbassi.com
+- GitHub: https://github.com/kuberbassi
+- Flagship Desktop Tool: Mimora (https://mimora.kuberbassi.com)

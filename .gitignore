@@ -1,6 +1,8 @@
 # Dependencies and build output
 node_modules/
+site/node_modules/
 dist/
+site/dist/
 dist-ssr/
 *.local
 

@@ -45,6 +45,8 @@ jobs:
           cargo clippy --all-targets -- -D warnings
 
       - name: Build Tauri Windows installers
+        env:
+          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
         run: npx tauri build
 
       - name: Generate SHA-256 checksums

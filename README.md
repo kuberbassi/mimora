@@ -5,8 +5,11 @@
   <p><strong>Local-first Liquid Glass GIF &amp; reaction library for Windows 11.</strong></p>
 
   <p>
+    <a href="https://mimora.kuberbassi.com">
+      <img src="https://img.shields.io/badge/Website-mimora.kuberbassi.com-6d28d9?style=for-the-badge" alt="Website mimora.kuberbassi.com" />
+    </a>
     <a href="https://github.com/kuberbassi/mimora/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v0.1.0-7c3aed?style=for-the-badge" alt="Release v0.1.0" />
+      <img src="https://img.shields.io/badge/Release-v0.1.10-7c3aed?style=for-the-badge" alt="Release v0.1.10" />
     </a>
     <img src="https://img.shields.io/badge/Tauri_2-React_+_Rust-5b21b6?style=for-the-badge" alt="Tauri 2" />
     <img src="https://img.shields.io/badge/Engine-Local_SQLite-4c1d95?style=for-the-badge" alt="SQLite" />
@@ -23,14 +26,14 @@
 | **Quick Picker** | Floating squircle glass overlay summoned from anywhere via `Ctrl + Shift + G` |
 | **App-Aware Paste** | Pastes native `.gif` URLs in Discord, looping `.mp4` clips in WhatsApp / Telegram, and real `.gif` files elsewhere |
 | **Drag & Drop** | Drag any reaction straight out of the Quick Picker into desktop apps or browser tabs |
-| **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 9 reaction vibes (`Me IRL`, `General`, and 7 reactions) |
+| **Zero-AI Engine** | Local rule tokenizer sorts clips into `Anime & Cartoons` or `Live & Memes` plus 15 reaction moods (`Laugh`, `Fun`, `Hype`, `Love`, `Rage`, `Shock`, `Shade`, `Serious`, `Tired`, `Relax`, `Dead`, `Sad`, `Reply`, `Me IRL`, `General`) |
 | **Typo-Tolerant Search** | Matches titles, tags, vibes, and fuzzy queries offline in milliseconds |
 | **Instant Actions** | Optimistic 0 ms Heart, Star, Edit, Delete, and Triage updates backed by debounced non-blocking snapshots |
-| **One-Key Triage** | Stage categories with `1-9` (`Me IRL` &amp; `General` included), `A`/`L` (type), `F` (fav), `N` (rename), and `Enter` to confirm |
+| **One-Key Triage** | Stage categories with `1-9` (`Laugh` through `Tired`, plus click pills for `Relax`, `Dead`, `Sad`, `Reply`, `Me IRL`, `General`), `A`/`L` (type), `F` (fav), `N` (rename), and `Enter` to confirm |
 | **URL & Folder Import** | Paste Tenor, KLIPY, Google, or direct media URLs, or import folders with perceptual duplicate detection |
 | **Offline FFmpeg Sidecar** | Optional 1-click `ffmpeg.exe` in app data for offline `.mp4` &harr; `.gif` conversion and compact `240px` grid micro-previews |
-| **KLIPY Discover** | Infinite scroll with direct 1-click copy/paste and instant Star to Favourites (Powered by KLIPY) |
-| **Tray & Memory Engine** | Single-instance guard, tray version &amp; GitHub shortcut, virtualized grid unloading, WebView2 minimize trim, and idle tray teardown |
+| **KLIPY Discover** | Infinite scroll powered by KLIPY Production API with direct 1-click copy/paste, `Powered by KLIPY` attribution, persistent `customer_id`, and instant Star to Favourites |
+| **Tray & Memory Engine** | Single-instance guard, `0`-WebView `--autostart` Windows tray launch (~8.6 MB RAM), virtualized grid unloading, minimize suspend, and post-destroy working-set trim |
 | **Auto-Updates** | Optional background check against GitHub latest release with 1-click passive installer download &amp; SHA-256 verification |
 | **Portable Backup** | Debounced local snapshots, 1-click `.zip` export and restore, and clean factory reset (library, packs, settings, API key, sidecar) |
 
@@ -65,6 +68,36 @@ Create a Windows production installer:
 
 ```bash
 npm run tauri build
+```
+
+<br />
+
+## KLIPY Production API &amp; Public Configuration
+
+Mimora is built against the **KLIPY GIF API v1** (`api.klipy.com/api/v1`) for online GIF discovery with `Powered by KLIPY` attribution, direct CDN media rendering (`static*.klipy.com`), and a persistent anonymous per-install `customer_id` stored locally in SQLite.
+
+Key resolution priority at runtime:
+
+1. Custom override entered in **Settings -> KLIPY API** (stored encrypted at rest via Windows DPAPI).
+2. Runtime `MIMORA_KLIPY_API_KEY` environment variable.
+3. Compile-time `MIMORA_KLIPY_API_KEY` baked into official public release installers via GitHub Actions Secrets (`.github/workflows/release.yml`).
+
+To embed an approved production key when bundling locally:
+
+```bash
+MIMORA_KLIPY_API_KEY="your_klipy_production_key" npm run tauri build
+```
+
+<br />
+
+## Official Website (`site/`)
+
+The static product showcase (`mimora.kuberbassi.com`) lives under `site/`:
+
+```bash
+cd site
+npm install
+npm run build
 ```
 
 <br />

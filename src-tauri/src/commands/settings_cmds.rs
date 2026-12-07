@@ -62,7 +62,8 @@ pub fn save_settings(
 
 #[tauri::command]
 pub async fn test_klipy_key(state: State<'_, AppState>, api_key: String) -> Result<bool, String> {
-    let res = providers::search_klipy(&state.http, &api_key, "", 1, 1).await?;
+    let customer_id = state.db.get_or_create_klipy_customer_id().ok();
+    let res = providers::search_klipy(&state.http, &api_key, "", 1, 8, customer_id.as_deref()).await?;
     Ok(!res.results.is_empty())
 }
 

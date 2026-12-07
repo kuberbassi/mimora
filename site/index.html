@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mimora — Local-First GIF &amp; Reaction Library for Windows 11</title>
+    <meta
+      name="description"
+      content="Mimora is a fast, local-first Liquid Glass GIF and reaction library for Windows 11. Press Ctrl + Shift + G from anywhere to search, preview, drag, or smart-paste GIFs and MP4 loops."
+    />
+    <meta
+      name="keywords"
+      content="Mimora, Windows 11 GIF manager, reaction library, Quick Picker, GIF organizer, Discord GIF tool, WhatsApp MP4 loop, KLIPY, Kuber Bassi, Tauri desktop app"
+    />
+    <meta name="author" content="Kuber Bassi" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="theme-color" content="#080612" />
+    <link rel="canonical" href="https://mimora.kuberbassi.com/" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/favicon.png" />
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Mimora" />
+    <meta property="og:url" content="https://mimora.kuberbassi.com/" />
+    <meta property="og:title" content="Mimora — Local-First GIF &amp; Reaction Library for Windows 11" />
+    <meta
+      property="og:description"
+      content="All your reactions one hotkey away. Instant Quick Picker (Ctrl+Shift+G), app-aware paste for Discord & WhatsApp, 15 moods, and zero-WebView Windows autostart."
+    />
+    <meta property="og:image" content="https://mimora.kuberbassi.com/favicon.png" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Mimora — GIF &amp; Reaction Library for Windows 11" />
+    <meta
+      name="twitter:description"
+      content="Local-first Liquid Glass GIF library and global Quick Picker for Windows 11."
+    />
+    <meta name="twitter:image" content="https://mimora.kuberbassi.com/favicon.png" />
+
+    <!-- Structured SEO & Creator Entity Graph (Backend / Search / LLM discovery) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://mimora.kuberbassi.com/#website",
+            "url": "https://mimora.kuberbassi.com/",
+            "name": "Mimora",
+            "description": "Local-first Liquid Glass GIF and reaction library for Windows 11.",
+            "publisher": { "@id": "https://kuberbassi.com/#person" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://mimora.kuberbassi.com/#app",
+            "name": "Mimora",
+            "applicationCategory": "MultimediaApplication",
+            "applicationSubCategory": "GIF & Reaction Library Manager",
+            "operatingSystem": "Windows 11",
+            "softwareVersion": "0.1.10",
+            "url": "https://mimora.kuberbassi.com/",
+            "downloadUrl": "https://github.com/kuberbassi/mimora/releases/latest",
+            "codeRepository": "https://github.com/kuberbassi/mimora",
+            "license": "https://github.com/kuberbassi/mimora",
+            "author": { "@id": "https://kuberbassi.com/#person" },
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "featureList": [
+              "Global Quick Picker hotkey (Ctrl + Shift + G)",
+              "App-aware clipboard routing for Discord, WhatsApp, and Telegram",
+              "Local SQLite WAL + FTS5 instant typo-tolerant search",
+              "Zero-AI rule classifier across 15 moods and 2 universes",
+              "One-key Triage workflow",
+              "KLIPY Discover feed with instant Star to Favourites",
+              "Zero-WebView Windows startup tray mode (~8.6 MB RAM)"
+            ]
+          },
+          {
+            "@type": "Person",
+            "@id": "https://kuberbassi.com/#person",
+            "name": "Kuber Bassi",
+            "url": "https://kuberbassi.com",
+            "email": "mailto:me@kuberbassi.com",
+            "jobTitle": "Independent Software Engineer & Creator",
+            "description": "Independent software engineer, digital product builder, musician, and guitarist based in New Delhi, India, building fast, simple, useful software and tools.",
+            "homeLocation": {
+              "@type": "Place",
+              "name": "New Delhi, India"
+            },
+            "sameAs": [
+              "https://kuberbassi.com",
+              "https://github.com/kuberbassi",
+              "https://github.com/kuberbassi/mimora"
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body class="bg-[#080612] text-white antialiased selection:bg-violet-500/40 selection:text-white">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

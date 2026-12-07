@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+# AI & LLM knowledge files
+# See https://mimora.kuberbassi.com/llms.txt
+# See https://mimora.kuberbassi.com/llms-full.txt
+
+Sitemap: https://mimora.kuberbassi.com/sitemap.xml
+Host: https://mimora.kuberbassi.com

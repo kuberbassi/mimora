@@ -1,0 +1,29 @@
+# Mimora
+
+> Local-first Liquid Glass GIF & reaction library for Windows 11, built by Kuber Bassi.
+
+Mimora keeps your local GIFs, MP4 loops, WebP reactions, collections, and favorites offline in SQLite with instant hotkey access from anywhere via `Ctrl + Shift + G`.
+
+## Links
+
+- Website: https://mimora.kuberbassi.com
+- Latest Release: https://github.com/kuberbassi/mimora/releases/latest
+- Repository: https://github.com/kuberbassi/mimora
+- Full LLM Reference: https://mimora.kuberbassi.com/llms-full.txt
+
+## Key Capabilities
+
+- Global Quick Picker (`Ctrl + Shift + G`) with keyboard navigation, instant auto-paste, and drag-and-drop.
+- App-aware clipboard routing: pastes native `.gif` URLs into Discord, converts/copies looping `.mp4` clips for WhatsApp and Telegram, and copies real `.gif` files elsewhere.
+- Offline rule-based mood & universe sorter (`Anime & Cartoons` / `Live & Memes`, plus 15 moods: `Laugh`, `Fun`, `Hype`, `Love`, `Rage`, `Shock`, `Shade`, `Serious`, `Tired`, `Relax`, `Dead`, `Sad`, `Reply`, `Me IRL`, `General`).
+- Zero-WebView Windows startup tray mode (~8.6 MB idle RAM) that creates WebView2 windows only on demand.
+- Built-in KLIPY Production Discover feed with attribution (`Powered by KLIPY`), plus 1-click Star-to-Favourites sync.
+
+## Creator
+
+- Name: Kuber Bassi
+- Role: Independent Software Engineer, Digital Product Builder, Musician & Guitarist
+- Location: New Delhi, India
+- Website: https://kuberbassi.com
+- Contact: me@kuberbassi.com
+- GitHub: https://github.com/kuberbassi

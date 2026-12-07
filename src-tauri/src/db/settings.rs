@@ -1,8 +1,39 @@
 use super::{AppSettings, Database};
 use crate::secrets;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
+use uuid::Uuid;
 
 impl Database {
+    pub fn get_or_create_klipy_customer_id(&self) -> Result<String, String> {
+        const KEY: &str = "klipy_customer_id";
+        {
+            let conn = self.reader.lock().map_err(|e| e.to_string())?;
+            if let Some(existing) = conn
+                .query_row("SELECT value FROM settings WHERE key = ?1", params![KEY], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()
+                .map_err(|e| e.to_string())?
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Ok(existing);
+            }
+        }
+        let generated = format!("mimora-{}", &Uuid::new_v4().simple().to_string()[..16]);
+        let conn = self.writer.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+            params![KEY, &generated],
+        )
+        .map_err(|e| e.to_string())?;
+        let stored: String = conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", params![KEY], |r| {
+                r.get(0)
+            })
+            .map_err(|e| e.to_string())?;
+        Ok(stored)
+    }
+
     pub fn get_settings(&self) -> Result<AppSettings, String> {
         let conn = self.reader.lock().map_err(|e| e.to_string())?;
         let mut s = AppSettings::default();

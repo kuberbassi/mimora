@@ -172,11 +172,11 @@ export function SettingsView({
 
         {/* KLIPY API */}
         <div className="liquid-surface rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold tracking-tight text-white">
               KLIPY API
             </h2>
-            <span className="text-[11px] text-white/45">Included in backups</span>
+            <span className="text-[11px] text-white/45">Optional custom override · Included in backups</span>
           </div>
 
           <div>

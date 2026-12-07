@@ -278,7 +278,16 @@ pub async fn search_klipy_gifs(
     page: Option<usize>,
 ) -> Result<ExternalSearchResponse, String> {
     let settings = state.db.get_settings()?;
-    providers::search_klipy(&state.http, &settings.klipy_api_key, &query, page.unwrap_or(1), 36).await
+    let customer_id = state.db.get_or_create_klipy_customer_id().ok();
+    providers::search_klipy(
+        &state.http,
+        &settings.klipy_api_key,
+        &query,
+        page.unwrap_or(1),
+        36,
+        customer_id.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]

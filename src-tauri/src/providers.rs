@@ -22,30 +22,61 @@ pub struct ExternalSearchResponse {
     pub has_more: bool,
 }
 
+const EMBEDDED_KLIPY_API_KEY: Option<&str> = option_env!("MIMORA_KLIPY_API_KEY");
+
+/// Resolves the active KLIPY key: user override in Settings first, then runtime env,
+/// then compile-time `MIMORA_KLIPY_API_KEY` embedded in public release builds.
+pub fn resolve_klipy_api_key(user_override: &str) -> Option<String> {
+    let custom = user_override.trim();
+    if !custom.is_empty() {
+        return Some(custom.to_string());
+    }
+    if let Ok(env_key) = std::env::var("MIMORA_KLIPY_API_KEY") {
+        let trimmed = env_key.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    EMBEDDED_KLIPY_API_KEY
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+}
+
 pub async fn search_klipy(
     client: &reqwest::Client,
     api_key: &str,
     query: &str,
     page: usize,
     per_page: usize,
+    customer_id: Option<&str>,
 ) -> Result<ExternalSearchResponse, String> {
-    if api_key.trim().is_empty() {
-        return Err("Add your free KLIPY API key in Settings (klipy.com)".to_string());
-    }
-    let base = format!("https://api.klipy.com/api/v1/{}", api_key.trim());
-    let url = if query.trim().is_empty() {
+    let resolved_key = resolve_klipy_api_key(api_key)
+        .ok_or_else(|| "Add your free KLIPY API key in Settings (klipy.com)".to_string())?;
+    let base = format!("https://api.klipy.com/api/v1/{resolved_key}");
+    let trimmed_q = query.trim();
+    let url = if trimmed_q.is_empty() {
         format!("{base}/gifs/trending")
     } else {
         format!("{base}/gifs/search")
     };
 
+    let page_str = page.max(1).to_string();
+    let per_page_str = per_page.clamp(8, 50).to_string();
+    let mut params: Vec<(&str, &str)> = vec![
+        ("page", &page_str),
+        ("per_page", &per_page_str),
+    ];
+    if !trimmed_q.is_empty() {
+        params.push(("q", trimmed_q));
+    }
+    if let Some(cid) = customer_id.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(("customer_id", cid));
+    }
+
     let res = client
         .get(&url)
-        .query(&[
-            ("q", query.trim()),
-            ("page", &page.max(1).to_string()),
-            ("per_page", &per_page.to_string()),
-        ])
+        .query(&params)
         .send()
         .await
         .map_err(|e| format!("KLIPY request failed: {e}"))?;
@@ -172,4 +203,17 @@ pub async fn download_to_temp(
     let bytes = res.bytes().await.map_err(|e| e.to_string())?;
     fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn user_override_takes_priority_for_klipy_key() {
+        assert_eq!(
+            resolve_klipy_api_key("  user-custom-key  ").as_deref(),
+            Some("user-custom-key")
+        );
+    }
 }
