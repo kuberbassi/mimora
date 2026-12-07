@@ -7,7 +7,6 @@ mod logger;
 mod logic_engine;
 mod media;
 mod providers;
-mod secrets;
 mod startup;
 mod updater;
 mod webview_opt;
@@ -1259,7 +1258,6 @@ pub fn run() {
             commands::media_cmds::use_klipy_gif,
             commands::settings_cmds::get_settings,
             commands::settings_cmds::save_settings,
-            commands::settings_cmds::test_klipy_key,
             commands::settings_cmds::get_backup_info,
             commands::settings_cmds::export_backup,
             commands::settings_cmds::restore_backup,
