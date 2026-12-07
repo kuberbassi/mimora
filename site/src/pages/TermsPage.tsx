@@ -41,7 +41,16 @@ export function TermsPage() {
             You are responsible for the custom media files and links you import into Mimora and for complying with applicable copyright and platform rules when sharing them.
           </li>
           <li>
-            KLIPY Discover results are served by KLIPY under KLIPY&apos;s API terms. Mimora stores KLIPY favourites as URL bookmark references without redistributing KLIPY media files.
+            KLIPY Discover results are provided by KLIPY and subject to the{" "}
+            <a
+              href="https://klipy.com/support/api-terms"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-violet-300 hover:underline"
+            >
+              KLIPY API Terms
+            </a>
+            . Mimora stores favourites as URL bookmark references.
           </li>
           <li>
             Optional Google Drive cloud backup stores your backup archive inside your own Google account&apos;s <code className="text-xs text-white/85">appDataFolder</code> and is subject to your Google account terms and storage quota.

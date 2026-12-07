@@ -208,7 +208,7 @@ function MockTileArt({
   return (
     <div
       onClick={onCopy}
-      className="group relative aspect-[4/3] overflow-hidden rounded-2xl liquid-card cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
+      className="group relative min-w-0 aspect-[4/3] overflow-hidden rounded-2xl liquid-card cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
     >
       <div className={`absolute inset-0 bg-gradient-to-br ${clip.gradient}`} />
       <div
@@ -311,7 +311,7 @@ export function ProductMockups() {
     <div className="space-y-5">
       {/* Interactive Mode Switcher */}
       <div className="mx-auto w-full max-w-sm sm:w-fit">
-        <div className="grid w-full grid-cols-4 gap-0.5 rounded-3xl p-1 liquid-bar sm:inline-flex sm:w-auto sm:grid-cols-none sm:gap-1 sm:rounded-full">
+        <div className="grid w-full grid-cols-2 gap-0.5 rounded-3xl p-1 liquid-bar sm:inline-flex sm:w-auto sm:grid-cols-none sm:gap-1 sm:rounded-full">
           {tabs.map((t) => {
             const active = tab === t.id;
             const TabIcon = t.Icon;
@@ -354,7 +354,7 @@ export function ProductMockups() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.99 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="liquid-shell relative overflow-hidden rounded-[24px] text-left"
+            className="liquid-shell relative w-full min-w-0 overflow-hidden rounded-[24px] text-left"
           >
             {/* Titlebar */}
             <div className="flex h-12 items-center justify-between gap-3 border-b border-white/10 px-4">
@@ -406,7 +406,7 @@ export function ProductMockups() {
             </div>
 
             {/* Body */}
-            <div className="flex min-h-[430px]">
+            <div className="flex min-h-[430px] min-w-0">
               {/* Left Sidebar */}
               <aside className="hidden md:flex w-44 shrink-0 flex-col justify-between border-r border-white/10 p-2.5">
                 <div className="space-y-0.5 text-[11px] font-medium">
@@ -465,7 +465,7 @@ export function ProductMockups() {
               </aside>
 
               {/* Main Canvas */}
-              <div className="relative flex flex-1 flex-col gap-3 p-4">
+              <div className="relative flex min-w-0 flex-1 flex-col gap-3 p-3 sm:p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto rounded-full p-1 liquid-bar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-initial">
                     {[
@@ -606,7 +606,7 @@ export function ProductMockups() {
                 </div>
 
                 {/* Tiles Grid */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:gap-3 sm:grid-cols-3 lg:grid-cols-5">
                   {filteredClips.map((clip) => (
                     <MockTileArt
                       key={clip.id}
@@ -638,7 +638,7 @@ export function ProductMockups() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.99 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="mx-auto max-w-[700px] liquid-shell overflow-hidden rounded-[24px] text-left"
+            className="mx-auto w-full min-w-0 max-w-[700px] liquid-shell overflow-hidden rounded-[24px] text-left"
           >
             <div className="flex items-center gap-2.5 border-b border-white/10 px-4 py-3">
               <img src={mimoraLogo} alt="Mimora" className="h-6 w-6 rounded-[22%] object-cover" />
@@ -646,7 +646,7 @@ export function ProductMockups() {
                 <MagnifyingGlass size={13} weight="bold" className="text-violet-300" />
                 <span>Search reactions or paste URL...</span>
               </div>
-              <span className="rounded-full bg-white/8 px-2.5 py-1 text-[10px] font-medium text-violet-200">
+              <span className="hidden shrink-0 rounded-full bg-white/8 px-2.5 py-1 text-[10px] font-medium text-violet-200 sm:inline-flex">
                 Smart: Discord Ready
               </span>
             </div>
@@ -667,7 +667,7 @@ export function ProductMockups() {
               <img src={poweredByKlipy} alt="Powered by KLIPY" className="h-3 w-auto opacity-85" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-4">
+            <div className="grid min-w-0 grid-cols-2 gap-2 p-3 sm:gap-2.5 sm:p-4 sm:grid-cols-4">
               {SAMPLE_CLIPS.slice(0, 8).map((clip, i) => (
                 <div
                   key={clip.id}
@@ -715,7 +715,7 @@ export function ProductMockups() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.99 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="liquid-shell overflow-hidden rounded-[24px] p-5 text-left"
+            className="w-full min-w-0 liquid-shell overflow-hidden rounded-[24px] p-3 text-left sm:p-5"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -825,7 +825,7 @@ export function ProductMockups() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.99 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="liquid-shell overflow-hidden rounded-[24px] p-5 text-left space-y-4"
+            className="w-full min-w-0 liquid-shell overflow-hidden rounded-[24px] p-3 text-left space-y-4 sm:p-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="relative flex-1 max-w-md">
@@ -848,7 +848,7 @@ export function ProductMockups() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {KLIPY_CLIPS.map((clip) => {
                 const isStarred = Boolean(klipyStarred[clip.id]);
                 const isCopied = copiedId === clip.id;
@@ -856,7 +856,7 @@ export function ProductMockups() {
                   <div
                     key={clip.id}
                     onClick={() => flashToast(`Copied KLIPY GIF URL for "${clip.title}"`, clip.id)}
-                    className="group relative aspect-[4/3] overflow-hidden rounded-2xl liquid-card cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
+                    className="group relative min-w-0 aspect-[4/3] overflow-hidden rounded-2xl liquid-card cursor-pointer transition-transform duration-200 hover:-translate-y-0.5"
                   >
                     <div className={`absolute inset-0 bg-gradient-to-br ${clip.gradient}`} />
                     <button

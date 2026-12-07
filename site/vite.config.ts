@@ -1,7 +1,10 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+
+const configDir = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -9,9 +12,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        main: resolve(__dirname, "index.html"),
-        privacy: resolve(__dirname, "privacy/index.html"),
-        terms: resolve(__dirname, "terms/index.html"),
+        main: resolve(configDir, "index.html"),
+        privacy: resolve(configDir, "privacy/index.html"),
+        terms: resolve(configDir, "terms/index.html"),
       },
     },
   },

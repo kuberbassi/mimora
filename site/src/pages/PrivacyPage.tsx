@@ -62,7 +62,7 @@ export function LegalShell({
           <p className="text-xs text-white/45">Last updated: {updatedAt}</p>
         </div>
 
-        <article className="liquid-surface rounded-3xl p-6 sm:p-8 space-y-6 text-sm leading-relaxed text-white/75">
+        <article className="liquid-surface min-w-0 max-w-full space-y-6 rounded-3xl p-4 text-sm leading-relaxed text-white/75 [overflow-wrap:anywhere] sm:p-8">
           {children}
         </article>
       </main>
@@ -97,13 +97,13 @@ export function PrivacyPage() {
         </p>
         <ul className="list-disc pl-5 space-y-1.5 text-white/70">
           <li>
-            <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
+            <code className="inline-block max-w-full break-all rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
               https://www.googleapis.com/auth/drive.appdata
             </code>{" "}
             — Grants read and write access exclusively to Mimora&apos;s hidden application data folder (<code className="text-xs text-white/85">appDataFolder</code>). Mimora cannot see, list, read, modify, or delete any other files or folders in your Google Drive.
           </li>
           <li>
-            <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
+            <code className="inline-block max-w-full break-all rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
               https://www.googleapis.com/auth/userinfo.email
             </code>{" "}
             — Used solely to display which Google account is currently connected in Mimora Settings.
@@ -148,7 +148,10 @@ export function PrivacyPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-white">4. KLIPY Search &amp; Third-Party Links</h2>
         <p>
-          When you use the Discover tab or paste a KLIPY URL, Mimora sends your search query and an anonymous local customer UUID directly to KLIPY&apos;s API (<code className="text-xs text-white/85">api.klipy.com</code>) to fetch results. Starring a KLIPY GIF saves a bookmark reference to its original KLIPY CDN URL. Update checks query GitHub Releases (<code className="text-xs text-white/85">api.github.com</code>).
+          When you use Discover, Mimora sends your search query and an app-generated customer ID directly to KLIPY&apos;s API (<code className="text-xs text-white/85">api.klipy.com</code>) to fetch results. Starring a KLIPY GIF saves a bookmark reference to its original KLIPY CDN URL. Update checks query GitHub Releases (<code className="text-xs text-white/85">api.github.com</code>).
+        </p>
+        <p>
+          Google Drive backups are standard ZIP and JSON files. Mimora does not encrypt the backup archive; it is stored in your Google account and subject to your account security settings.
         </p>
       </section>
 
