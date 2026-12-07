@@ -68,7 +68,7 @@ KLIPY attribution is shown in Discover. The app does not ask users to enter an A
 
 ## 🛠️ Build a release
 
-Create a version tag such as `v0.1.11` to run the Windows release workflow. It builds the installers and publishes them to GitHub Releases.
+Create a version tag such as `v1.0.0` to run the Windows release workflow. It builds the installers and publishes them to GitHub Releases.
 
 ## 🌍 Website
 
