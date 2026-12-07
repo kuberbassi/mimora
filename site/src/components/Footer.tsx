@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Copyright, GithubLogo } from "@phosphor-icons/react";
+import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
 
-function getAutoCopyrightRange(): string {
-  const startYear = 2026;
-  const endYear = new Date().getFullYear() + 1;
-  return `${startYear}-${String(endYear).slice(-2)}`;
+const COPYRIGHT_START_YEAR = 2026;
+
+function getAutoCopyrightRange(currentYear = new Date().getFullYear()): string {
+  const endYear = Math.max(COPYRIGHT_START_YEAR + 1, currentYear + 1);
+  return `${COPYRIGHT_START_YEAR}-${String(endYear).slice(-2)}`;
 }
 
 export function Footer() {
@@ -36,7 +37,9 @@ export function Footer() {
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 py-7 sm:flex-row">
         <div className="flex items-center gap-2 text-xs text-white/55">
           <Copyright size={15} weight="regular" className="text-white/50 shrink-0" />
-          <span>{years}</span>
+          <span aria-label={`Copyright ${COPYRIGHT_START_YEAR} through 20${years.slice(-2)}`}>
+            {years}
+          </span>
           <a
             href="https://kuberbassi.com"
             target="_blank"
@@ -56,6 +59,13 @@ export function Footer() {
             className="inline-flex h-9 w-9 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white"
           >
             <GithubLogo size={17} weight="duotone" />
+          </a>
+          <a
+            href="mailto:me@kuberbassi.com"
+            aria-label="Email Kuber Bassi"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white"
+          >
+            <EnvelopeSimple size={17} weight="duotone" />
           </a>
         </div>
       </div>
