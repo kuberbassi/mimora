@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
@@ -10,7 +9,6 @@ import {
   FolderOpen,
   GithubLogo,
   GoogleLogo,
-  Key,
   ShieldCheck,
   SignOut,
 } from "@phosphor-icons/react";
@@ -110,11 +108,7 @@ export function SettingsView({
   onToggleGdriveAutoSync,
   onSyncGdriveNow,
   onRestoreGdrive,
-  onSaveGdriveOAuthClient,
 }: SettingsViewProps) {
-  const [showOAuthSetup, setShowOAuthSetup] = useState(false);
-  const [oauthClientId, setOauthClientId] = useState("");
-  const [oauthClientSecret, setOauthClientSecret] = useState("");
 
   const formatBytes = (bytes: number) => {
     if (!bytes) return "0 MB";
@@ -197,9 +191,9 @@ export function SettingsView({
                 Backup &amp; Reset
               </h2>
             </div>
-            {backupInfo?.lastAutoBackup && (
+            {backupInfo?.lastAutoBackup && !gdriveStatus?.connected && (
               <span className="text-[11px] text-white/45">
-                Last snapshot:{" "}
+                Local snapshot:{" "}
                 {new Date(backupInfo.lastAutoBackup).toLocaleTimeString([], {
                   hour: "2-digit",
                   minute: "2-digit",
@@ -345,66 +339,7 @@ export function SettingsView({
                       <GoogleLogo size={14} weight="bold" />
                       {gdriveBusy ? "Waiting for browser..." : "Connect Google Drive"}
                     </motion.button>
-
-                    <button
-                      type="button"
-                      onClick={() => setShowOAuthSetup((v) => !v)}
-                      className="flex items-center gap-1 rounded-full liquid-pill px-3 py-1.5 text-[11px] font-medium text-white/75 hover:text-white"
-                    >
-                      <Key size={13} />
-                      {gdriveStatus.hasCustomClient
-                        ? "Edit Custom OAuth Client"
-                        : "Custom OAuth Client"}
-                    </button>
                   </div>
-
-                  {!gdriveStatus.configured && (
-                    <p className="text-[11px] text-amber-200/80">
-                      Add your Google Desktop OAuth Client ID and Secret above (or configure them in GitHub Actions release secrets).
-                    </p>
-                  )}
-
-                  {showOAuthSetup && (
-                    <div className="space-y-2 rounded-xl bg-black/25 p-3 border border-white/[0.06]">
-                      <input
-                        value={oauthClientId}
-                        onChange={(e) => setOauthClientId(e.target.value)}
-                        placeholder="Google Desktop OAuth Client ID"
-                        className="h-8 w-full rounded-lg liquid-pill px-3 text-[11px] text-white placeholder:text-white/35 focus:outline-none"
-                      />
-                      <input
-                        type="password"
-                        value={oauthClientSecret}
-                        onChange={(e) => setOauthClientSecret(e.target.value)}
-                        placeholder="Google Desktop OAuth Client Secret"
-                        className="h-8 w-full rounded-lg liquid-pill px-3 text-[11px] text-white placeholder:text-white/35 focus:outline-none"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSaveGdriveOAuthClient?.("", "");
-                            setOauthClientId("");
-                            setOauthClientSecret("");
-                            setShowOAuthSetup(false);
-                          }}
-                          className="rounded-full px-3 py-1 text-[11px] text-white/60 hover:text-white"
-                        >
-                          Clear
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSaveGdriveOAuthClient?.(oauthClientId, oauthClientSecret);
-                            setShowOAuthSetup(false);
-                          }}
-                          className="rounded-full liquid-pill-active px-3 py-1 text-[11px] font-semibold text-white"
-                        >
-                          Save Client
-                        </button>
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
             </div>

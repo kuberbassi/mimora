@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { Check, Copy, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
+import { Check, Copy, FilmStrip, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { mediaUrl, prepareDragFile } from "../api";
 import type { GifItem } from "../types";
@@ -35,6 +35,8 @@ export const MediaTile = memo(function MediaTile({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [copied, setCopied] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const [fallbackPoster, setFallbackPoster] = useState(false);
 
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const didDragRef = useRef(false);
@@ -132,11 +134,14 @@ export const MediaTile = memo(function MediaTile({
   };
 
   const shouldAnimate = alwaysAnimate || hovered || selected;
-  const imgSrc = shouldAnimate
+  const primaryImgSrc = shouldAnimate
     ? previewSrc ?? gifSrc ?? (!isVideo ? rawSrc : posterSrc)
     : posterSrc ?? previewSrc ?? (!isVideo ? rawSrc : null);
+  const imgSrc = fallbackPoster && posterSrc && primaryImgSrc !== posterSrc
+    ? posterSrc
+    : primaryImgSrc;
 
-  const showVideoFallback = !imgSrc && isVideo;
+  const showVideoFallback = (!imgSrc || imgFailed) && isVideo;
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -165,12 +170,19 @@ export const MediaTile = memo(function MediaTile({
           : ""
       }`}
     >
-      {imgSrc ? (
+      {imgSrc && !imgFailed ? (
         <FlushableGifImg
           src={imgSrc}
           alt={item.title}
           loading="eager"
           decoding="async"
+          onError={() => {
+            if (!fallbackPoster && posterSrc && imgSrc !== posterSrc) {
+              setFallbackPoster(true);
+            } else {
+              setImgFailed(true);
+            }
+          }}
           className="h-full w-full object-cover"
         />
       ) : showVideoFallback ? (
@@ -185,7 +197,12 @@ export const MediaTile = memo(function MediaTile({
           className="h-full w-full object-cover"
         />
       ) : (
-        <div className="h-full w-full animate-pulse bg-white/[0.04]" />
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-violet-950/60 via-[#120d24] to-[#080612] p-3 text-center">
+          <FilmStrip size={22} weight="duotone" className="text-violet-300/55" />
+          <span className="line-clamp-2 text-[10px] font-medium text-white/50">
+            {item.title}
+          </span>
+        </div>
       )}
 
       {/* Corner controls */}
