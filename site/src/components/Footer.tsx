@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
 
 function getAutoCopyrightRange(): string {
@@ -7,7 +8,21 @@ function getAutoCopyrightRange(): string {
 }
 
 export function Footer() {
-  const years = getAutoCopyrightRange();
+  const [years, setYears] = useState(getAutoCopyrightRange);
+
+  useEffect(() => {
+    let timeoutId = 0;
+    const scheduleYearUpdate = () => {
+      const nextYear = new Date(new Date().getFullYear() + 1, 0, 1);
+      timeoutId = window.setTimeout(() => {
+        setYears(getAutoCopyrightRange());
+        scheduleYearUpdate();
+      }, Math.max(1, nextYear.getTime() - Date.now() + 50));
+    };
+
+    scheduleYearUpdate();
+    return () => window.clearTimeout(timeoutId);
+  }, []);
 
   return (
     <footer className="relative z-10 border-t border-white/[0.08]">
