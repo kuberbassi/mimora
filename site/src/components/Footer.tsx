@@ -2,7 +2,7 @@ import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
 
 function getAutoCopyrightRange(): string {
   const startYear = 2026;
-  const endYear = Math.max(2027, new Date().getFullYear());
+  const endYear = Math.max(startYear + 1, new Date().getFullYear() + 1);
   return `${startYear}-${String(endYear).slice(-2)}`;
 }
 
@@ -47,3 +47,4 @@ export function Footer() {
     </footer>
   );
 }
+
