@@ -76,6 +76,8 @@ jobs:
         working-directory: src-tauri
         env:
           MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+          MIMORA_GOOGLE_CLIENT_ID: ${{ secrets.MIMORA_GOOGLE_CLIENT_ID }}
+          MIMORA_GOOGLE_CLIENT_SECRET: ${{ secrets.MIMORA_GOOGLE_CLIENT_SECRET }}
         run: |
           cargo test
           cargo clippy --all-targets -- -D warnings
@@ -83,6 +85,8 @@ jobs:
       - name: Build Tauri Windows installers
         env:
           MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+          MIMORA_GOOGLE_CLIENT_ID: ${{ secrets.MIMORA_GOOGLE_CLIENT_ID }}
+          MIMORA_GOOGLE_CLIENT_SECRET: ${{ secrets.MIMORA_GOOGLE_CLIENT_SECRET }}
         shell: pwsh
         run: npx tauri build
 

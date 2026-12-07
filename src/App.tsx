@@ -26,16 +26,20 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   addToCollection,
   clearRecentHistory,
+  connectGdrive,
   copyAndUseGif,
   createCollection,
   deleteCollection,
   deleteGif,
+  disconnectGdrive,
   exportBackup,
   factoryReset,
   getBackupInfo,
   getCategoryCounts,
   getFfmpegStatus,
+  getGdriveStatus,
   getSettings,
+  importCustomFiles,
   importFolder,
   importFromUrl,
   installFfmpeg,
@@ -43,11 +47,16 @@ import {
   removeFromCollection,
   renameCollection,
   restoreBackup,
+  restoreGdriveBackup,
+  saveGdriveOAuthClient,
   saveSettings,
   searchGifs,
   setFavorite,
+  setGdriveAutoSync,
   showPicker,
+  syncGdriveNow,
   updateGifMetadata,
+  type CustomImportOptions,
 } from "./api";
 import mimoraLogo from "./assets/mimora-squircle.png";
 import { CollectionsBar } from "./components/CollectionsBar";
@@ -73,6 +82,7 @@ import type {
   FfmpegProgress,
   FfmpegStatus,
   GifItem,
+  GoogleDriveStatus,
   UniverseId,
   VibeId,
 } from "./types";
@@ -116,6 +126,8 @@ export function App() {
     launchAtStartup: false,
   });
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
+  const [gdriveStatus, setGdriveStatus] = useState<GoogleDriveStatus | null>(null);
+  const [gdriveBusy, setGdriveBusy] = useState(false);
   const [ffmpegStatus, setFfmpegStatus] = useState<FfmpegStatus>({
     installed: false,
     path: null,
@@ -132,6 +144,7 @@ export function App() {
     }
   });
   const [urlModalOpen, setUrlModalOpen] = useState(false);
+  const [droppedUploadFiles, setDroppedUploadFiles] = useState<string[]>([]);
   const [importingUrl, setImportingUrl] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<GifItem | null>(null);
@@ -247,6 +260,7 @@ export function App() {
       })
       .catch(() => setSettingsLoaded(true));
     getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
+    getGdriveStatus().then(setGdriveStatus).catch(() => {});
     refreshBackupInfo();
 
     const unlistenSettings = listen<AppSettings>("settings-changed", (ev) => {
@@ -254,6 +268,9 @@ export function App() {
         setSettings(ev.payload);
         setSettingsLoaded(true);
       }
+    });
+    const unlistenGdrive = listen<GoogleDriveStatus>("gdrive-status-changed", (ev) => {
+      if (ev.payload) setGdriveStatus(ev.payload);
     });
     const unlistenProgress = listen<FfmpegProgress>("ffmpeg-progress", (ev) => {
       if (ev.payload) setFfmpegProgress(ev.payload);
@@ -265,6 +282,7 @@ export function App() {
     });
     return () => {
       unlistenSettings.then((fn) => fn());
+      unlistenGdrive.then((fn) => fn());
       unlistenProgress.then((fn) => fn());
       unlistenImport.then((fn) => fn());
     };
@@ -278,6 +296,7 @@ export function App() {
     if (section === "settings") {
       refreshBackupInfo();
       getFfmpegStatus().then(setFfmpegStatus).catch(() => {});
+      getGdriveStatus().then(setGdriveStatus).catch(() => {});
     }
   }, [section, selectedUniverse, selectedVibe, selectedCollectionId, query]);
 
@@ -304,11 +323,26 @@ export function App() {
     const unlistenMin = listen<boolean>("main-minimized", (ev) => {
       setIsMinimized(Boolean(ev.payload));
     });
+    const unlistenDrop =
+      typeof appWin.onDragDropEvent === "function"
+        ? appWin.onDragDropEvent((ev) => {
+            if (ev.payload.type === "drop") {
+              const mediaFiles = ev.payload.paths.filter((p) =>
+                /\.(gif|webp|mp4|webm|apng|png|jpe?g)$/i.test(p)
+              );
+              if (mediaFiles.length > 0) {
+                setDroppedUploadFiles(mediaFiles);
+                setUrlModalOpen(true);
+              }
+            }
+          })
+        : null;
     return () => {
       document.removeEventListener("visibilitychange", onVis);
       unlistenMin.then((fn) => fn());
+      unlistenDrop?.then((fn) => fn());
     };
-  }, []);
+  }, [appWin]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -497,6 +531,90 @@ export function App() {
     }
   };
 
+  const handleConnectGdrive = async () => {
+    setGdriveBusy(true);
+    try {
+      const next = await connectGdrive();
+      setGdriveStatus(next);
+      showToast(`Connected Google Drive${next.accountEmail ? ` (${next.accountEmail})` : ""}`);
+    } catch (e) {
+      showToast(`Google Drive connection failed: ${String(e)}`);
+    } finally {
+      setGdriveBusy(false);
+    }
+  };
+
+  const handleDisconnectGdrive = async () => {
+    setGdriveBusy(true);
+    try {
+      const next = await disconnectGdrive();
+      setGdriveStatus(next);
+      showToast("Disconnected Google Drive");
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setGdriveBusy(false);
+    }
+  };
+
+  const handleToggleGdriveAutoSync = async (enabled: boolean) => {
+    try {
+      const next = await setGdriveAutoSync(enabled);
+      setGdriveStatus(next);
+      showToast(enabled ? "Google Drive auto-sync enabled" : "Google Drive auto-sync paused");
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleSyncGdriveNow = async () => {
+    setGdriveBusy(true);
+    try {
+      showToast("Syncing library and KLIPY references to Google Drive...");
+      const res = await syncGdriveNow();
+      const next = await getGdriveStatus();
+      setGdriveStatus(next);
+      showToast(
+        `Synced ${res.totalItems} items (${res.localMediaFiles} local media) to Google Drive`
+      );
+    } catch (e) {
+      const next = await getGdriveStatus().catch(() => null);
+      if (next) setGdriveStatus(next);
+      showToast(`Google Drive sync failed: ${String(e)}`);
+    } finally {
+      setGdriveBusy(false);
+    }
+  };
+
+  const handleRestoreGdrive = async () => {
+    setGdriveBusy(true);
+    try {
+      showToast("Restoring library from Google Drive...");
+      const summary = await restoreGdriveBackup();
+      const updatedSettings = await getSettings();
+      setSettings(updatedSettings);
+      refreshBackupInfo();
+      await refreshLibrary(true);
+      showToast(
+        `Restored ${summary.gifsRestored} reactions and ${summary.collectionsRestored} packs from Google Drive`
+      );
+    } catch (e) {
+      showToast(`Google Drive restore failed: ${String(e)}`);
+    } finally {
+      setGdriveBusy(false);
+    }
+  };
+
+  const handleSaveGdriveOAuthClient = async (clientId: string, clientSecret: string) => {
+    try {
+      const next = await saveGdriveOAuthClient(clientId, clientSecret);
+      setGdriveStatus(next);
+      showToast(clientId.trim() ? "Saved custom Google OAuth client" : "Cleared custom Google OAuth client");
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
   const handleInstallFfmpeg = async () => {
     setInstallingFfmpeg(true);
     setFfmpegProgress({ stage: "downloading", downloadedBytes: 0, totalBytes: 0, percent: 0 });
@@ -526,11 +644,17 @@ export function App() {
     }
   };
 
-  const handleImportUrl = async (targetUrl: string, favorite = true, clearQuery = false): Promise<boolean> => {
+  const handleImportUrl = async (
+    targetUrl: string,
+    favorite = true,
+    clearQuery = false,
+    options: Omit<CustomImportOptions, "favorite"> = {}
+  ): Promise<boolean> => {
     setImportingUrl(true);
     try {
-      const item = await importFromUrl(targetUrl, favorite);
+      const item = await importFromUrl(targetUrl, favorite, options);
       setUrlModalOpen(false);
+      setDroppedUploadFiles([]);
       if (clearQuery) setQuery("");
       showToast(`Imported "${item.title}"`);
       refreshBackupInfo();
@@ -538,6 +662,31 @@ export function App() {
       return true;
     } catch (e) {
       showToast(`Import failed: ${String(e)}`);
+      return false;
+    } finally {
+      setImportingUrl(false);
+    }
+  };
+
+  const handleUploadCustomFiles = async (
+    filePaths: string[],
+    options: CustomImportOptions
+  ): Promise<boolean> => {
+    setImportingUrl(true);
+    try {
+      const res = await importCustomFiles(filePaths, options);
+      setUrlModalOpen(false);
+      setDroppedUploadFiles([]);
+      showToast(
+        `Uploaded ${res.imported} custom item${res.imported === 1 ? "" : "s"} into vault` +
+          (res.duplicates > 0 ? ` (${res.duplicates} duplicates)` : "") +
+          (res.failed > 0 ? ` (${res.failed} unsupported/failed)` : "")
+      );
+      refreshBackupInfo();
+      await refreshLibrary(true);
+      return true;
+    } catch (e) {
+      showToast(`Upload failed: ${String(e)}`);
       return false;
     } finally {
       setImportingUrl(false);
@@ -688,11 +837,14 @@ export function App() {
             </button>
             <button
               type="button"
-              onClick={() => setUrlModalOpen(true)}
+              onClick={() => {
+                setDroppedUploadFiles([]);
+                setUrlModalOpen(true);
+              }}
               className="flex items-center gap-1.5 rounded-full liquid-pill px-3 py-1.5 text-xs font-medium text-white/90"
             >
               <LinkSimple size={14} weight="duotone" className="text-violet-300" />
-              Import URL
+              Import / Upload
             </button>
             <button
               type="button"
@@ -989,6 +1141,14 @@ export function App() {
                   onInstallUpdate={updater.handleInstallUpdate}
                   onOpenGitHub={updater.handleOpenGitHub}
                   onOpenLogs={updater.handleOpenLogs}
+                  gdriveStatus={gdriveStatus}
+                  gdriveBusy={gdriveBusy}
+                  onConnectGdrive={handleConnectGdrive}
+                  onDisconnectGdrive={handleDisconnectGdrive}
+                  onToggleGdriveAutoSync={handleToggleGdriveAutoSync}
+                  onSyncGdriveNow={handleSyncGdriveNow}
+                  onRestoreGdrive={handleRestoreGdrive}
+                  onSaveGdriveOAuthClient={handleSaveGdriveOAuthClient}
                 />
               </ErrorBoundary>
             ) : section === "collections" && collections.length === 0 ? (
@@ -1130,8 +1290,13 @@ export function App() {
         <ImportUrlModal
           open={urlModalOpen}
           importing={importingUrl}
-          onClose={() => setUrlModalOpen(false)}
-          onImport={(url, fav) => handleImportUrl(url, fav, false)}
+          initialFiles={droppedUploadFiles}
+          onClose={() => {
+            setUrlModalOpen(false);
+            setDroppedUploadFiles([]);
+          }}
+          onImport={(url, fav, opts) => handleImportUrl(url, fav, false, opts)}
+          onUploadFiles={handleUploadCustomFiles}
         />
 
         <FactoryResetModal

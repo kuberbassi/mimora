@@ -60,18 +60,64 @@ pub async fn import_folder(
 
 #[tauri::command]
 pub fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Result<ImportSummary, String> {
+    import_custom_files(state, file_paths, None, None, None, None, Some(false))
+}
+
+#[tauri::command]
+pub fn import_custom_files(
+    state: State<'_, AppState>,
+    file_paths: Vec<String>,
+    title: Option<String>,
+    universe: Option<String>,
+    primary_vibe: Option<String>,
+    extra_tags: Option<Vec<String>>,
+    favorite: Option<bool>,
+) -> Result<ImportSummary, String> {
     let mut summary = ImportSummary {
         imported: 0,
         duplicates: 0,
         failed: 0,
     };
+    let clean_title = title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let single_file = file_paths.len() == 1;
+    let tags = extra_tags.unwrap_or_default();
+    let fav = favorite.unwrap_or(false);
+
     for p in file_paths {
-        match state
-            .db
-            .import_single_file(&PathBuf::from(&p), true, None, None, None, &[])
-        {
-            Ok((_, true)) => summary.imported += 1,
-            Ok((_, false)) => summary.duplicates += 1,
+        let path = PathBuf::from(&p);
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(
+            ext.as_str(),
+            "gif" | "mp4" | "webm" | "webp" | "apng" | "png" | "jpg" | "jpeg"
+        ) {
+            summary.failed += 1;
+            continue;
+        }
+        match state.db.import_custom_file(
+            &path,
+            true,
+            None,
+            None,
+            None,
+            if single_file { clean_title } else { None },
+            universe.as_deref(),
+            primary_vibe.as_deref(),
+            &tags,
+        ) {
+            Ok((gif_id, inserted)) => {
+                if inserted {
+                    summary.imported += 1;
+                } else {
+                    summary.duplicates += 1;
+                }
+                if fav {
+                    let _ = state.db.set_favorite(&gif_id, true);
+                }
+            }
             Err(err) => {
                 logger::warn(&format!("Failed to import file '{p}': {err}"));
                 summary.failed += 1;
@@ -83,22 +129,78 @@ pub fn import_files(state: State<'_, AppState>, file_paths: Vec<String>) -> Resu
     Ok(summary)
 }
 
+fn is_klipy_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("://klipy.com/")
+        || lower.contains(".klipy.com/")
+        || lower.contains("://klipy.co/")
+        || lower.contains(".klipy.co/")
+}
+
 #[tauri::command]
 pub async fn import_from_url(
     state: State<'_, AppState>,
     url: String,
     favorite: Option<bool>,
+    title: Option<String>,
+    universe: Option<String>,
+    primary_vibe: Option<String>,
+    extra_tags: Option<Vec<String>>,
 ) -> Result<GifItem, String> {
+    let tags = extra_tags.unwrap_or_default();
+    let clean_title = title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+
+    // Keep KLIPY links strictly as bookmark references rather than downloading KLIPY bytes.
+    if is_klipy_url(&url) {
+        let trimmed = url.trim();
+        let raw_slug = trimmed
+            .split('?')
+            .next()
+            .unwrap_or(trimmed)
+            .rsplit('/')
+            .next()
+            .unwrap_or("klipy-gif");
+        let fallback_title = crate::logic_engine::make_clean_title(raw_slug);
+        let gif_id = state.db.save_klipy_bookmark(
+            raw_slug,
+            clean_title.unwrap_or(&fallback_title),
+            trimmed,
+            trimmed,
+            &tags,
+        )?;
+        if let Some(u) = universe.as_deref().filter(|s| matches!(*s, "anime_cartoon" | "live_meme")) {
+            let cur = state.db.get_gif(&gif_id)?;
+            let _ = state.db.update_gif_metadata(
+                &gif_id,
+                &cur.title,
+                u,
+                primary_vibe.as_deref().unwrap_or(&cur.primary_vibe),
+                &cur.tags,
+            );
+        } else if let Some(v) = primary_vibe.as_deref().filter(|s| !s.trim().is_empty()) {
+            let cur = state.db.get_gif(&gif_id)?;
+            let _ = state.db.update_gif_metadata(&gif_id, &cur.title, &cur.universe, v, &cur.tags);
+        }
+        if !favorite.unwrap_or(false) {
+            let _ = state.db.set_favorite(&gif_id, false);
+        }
+        state.schedule_auto_backup();
+        return state.db.get_gif(&gif_id);
+    }
+
     let temp_dir = state.db.media_dir.join("_tmp");
     let dl = media::download_from_url(&state.http, &url, &temp_dir).await?;
     let share = dl.is_gif.then_some(dl.resolved_url.as_str());
-    let res = state.db.import_single_file(
+    let res = state.db.import_custom_file(
         &dl.file_path,
         true,
         Some("url"),
         Some(&dl.resolved_url),
         share,
-        &[],
+        clean_title,
+        universe.as_deref(),
+        primary_vibe.as_deref(),
+        &tags,
     );
     let _ = std::fs::remove_file(&dl.file_path);
     let (gif_id, _) = res?;

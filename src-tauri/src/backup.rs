@@ -32,6 +32,8 @@ pub struct BackupGifRow {
     pub source_url: Option<String>,
     pub source_id: Option<String>,
     pub share_url: Option<String>,
+    #[serde(default)]
+    pub preview_url: Option<String>,
     pub is_favorite: bool,
     pub tags: Vec<String>,
 }
@@ -81,7 +83,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
                     g.content_hash, g.phash, g.universe, g.primary_vibe, g.use_count,
                     g.last_used_at, g.created_at, g.source_type, g.source_provider,
                     g.source_url, g.source_id, g.share_url,
-                    CASE WHEN f.gif_id IS NOT NULL THEN 1 ELSE 0 END
+                    CASE WHEN f.gif_id IS NOT NULL THEN 1 ELSE 0 END,
+                    CASE WHEN g.preview_path LIKE 'http%' THEN g.preview_path ELSE NULL END
              FROM gifs g LEFT JOIN favorites f ON f.gif_id = g.id",
         )
         .map_err(|e| e.to_string())?;
@@ -123,6 +126,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
                 r.get::<_, Option<String>>(16)?,
                 r.get::<_, Option<String>>(17)?,
                 r.get::<_, i64>(18)? == 1,
+                r.get::<_, Option<String>>(19)?,
             ))
         })
         .map_err(|e| e.to_string())?;
@@ -163,6 +167,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
             source_url: row.15,
             source_id: row.16,
             share_url: row.17,
+            preview_url: row.19,
             is_favorite: row.18,
             tags,
         });
@@ -210,7 +215,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
     }
 
     Ok(BackupManifest {
-        version: 1,
+        version: 2,
         exported_at: Utc::now().to_rfc3339(),
         settings,
         gifs,
@@ -299,6 +304,82 @@ pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String
     Ok(bundled)
 }
 
+pub fn extract_zip_manifest(db: &Database, zip_path: &Path) -> Result<BackupManifest, String> {
+    let file = File::open(zip_path).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+    let manifest_str = {
+        let mut mf = archive
+            .by_name("manifest.json")
+            .map_err(|_| "Invalid backup archive: missing manifest.json".to_string())?;
+        let mut buf = String::new();
+        mf.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+        buf
+    };
+    let mut parsed: BackupManifest =
+        serde_json::from_str(&manifest_str).map_err(|e| e.to_string())?;
+
+    // Extract missing local files into media_dir/restored/
+    let restored_dir = db.media_dir.join("restored");
+    fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
+
+    for g in &mut parsed.gifs {
+        let Some(rel) = g.archived_rel_path.as_deref() else {
+            // Keep remote bookmarks and any metadata-only entries whose source file was absent
+            // during export without failing the rest of the backup restore.
+            continue;
+        };
+        let mut entry = archive
+            .by_name(rel)
+            .map_err(|_| format!("Backup archive is missing media for {}", g.filename))?;
+        let clean_name = Path::new(rel)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&g.filename)
+            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
+            .replace("..", "_");
+        let safe_id: String = g
+            .id
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+            .collect();
+        if safe_id.is_empty() {
+            return Err("Backup contains a media item with an invalid ID".to_string());
+        }
+        let dest = restored_dir.join(format!("{}_{}", safe_id, clean_name));
+        let mut out_f = File::create(&dest).map_err(|e| e.to_string())?;
+        let copied = std::io::copy(&mut entry, &mut out_f).map_err(|e| e.to_string())?;
+        if copied != g.file_size.max(0) as u64 {
+            return Err(format!(
+                "Backup media size does not match the manifest for {}",
+                g.filename
+            ));
+        }
+        out_f.flush().map_err(|e| e.to_string())?;
+        let mut restored_file = File::open(&dest).map_err(|e| e.to_string())?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            let read = restored_file
+                .read(&mut buffer)
+                .map_err(|e| e.to_string())?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+        let restored_hash = hex::encode(hasher.finalize());
+        if restored_hash != g.content_hash {
+            return Err(format!(
+                "Backup media checksum does not match the manifest for {}",
+                g.filename
+            ));
+        }
+        g.local_path = dest.to_string_lossy().to_string();
+    }
+    Ok(parsed)
+}
+
 pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummary, String> {
     let ext = backup_path
         .extension()
@@ -307,84 +388,16 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         .unwrap_or_default();
 
     let manifest: BackupManifest = if ext == "zip" {
-        let file = File::open(backup_path).map_err(|e| e.to_string())?;
-        let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-
-        let manifest_str = {
-            let mut mf = archive
-                .by_name("manifest.json")
-                .map_err(|_| "Invalid backup archive: missing manifest.json".to_string())?;
-            let mut buf = String::new();
-            mf.read_to_string(&mut buf).map_err(|e| e.to_string())?;
-            buf
-        };
-        let mut parsed: BackupManifest =
-            serde_json::from_str(&manifest_str).map_err(|e| e.to_string())?;
-
-        // Extract missing local files into media_dir/restored/
-        let restored_dir = db.media_dir.join("restored");
-        fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
-
-        for g in &mut parsed.gifs {
-            let Some(rel) = g.archived_rel_path.as_deref() else {
-                // Keep remote bookmarks and any metadata-only entries whose source file was absent
-                // during export without failing the rest of the backup restore.
-                continue;
-            };
-            let mut entry = archive
-                .by_name(rel)
-                .map_err(|_| format!("Backup archive is missing media for {}", g.filename))?;
-            let clean_name = Path::new(rel)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(&g.filename)
-                .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
-                .replace("..", "_");
-            let safe_id: String = g
-                .id
-                .chars()
-                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-                .collect();
-            if safe_id.is_empty() {
-                return Err("Backup contains a media item with an invalid ID".to_string());
-            }
-            let dest = restored_dir.join(format!("{}_{}", safe_id, clean_name));
-            let mut out_f = File::create(&dest).map_err(|e| e.to_string())?;
-            let copied = std::io::copy(&mut entry, &mut out_f).map_err(|e| e.to_string())?;
-            if copied != g.file_size.max(0) as u64 {
-                return Err(format!(
-                    "Backup media size does not match the manifest for {}",
-                    g.filename
-                ));
-            }
-            out_f.flush().map_err(|e| e.to_string())?;
-            let mut restored_file = File::open(&dest).map_err(|e| e.to_string())?;
-            let mut hasher = Sha256::new();
-            let mut buffer = [0_u8; 64 * 1024];
-            loop {
-                let read = restored_file
-                    .read(&mut buffer)
-                    .map_err(|e| e.to_string())?;
-                if read == 0 {
-                    break;
-                }
-                hasher.update(&buffer[..read]);
-            }
-            let restored_hash = hex::encode(hasher.finalize());
-            if restored_hash != g.content_hash {
-                return Err(format!(
-                    "Backup media checksum does not match the manifest for {}",
-                    g.filename
-                ));
-            }
-            g.local_path = dest.to_string_lossy().to_string();
-        }
-        parsed
+        extract_zip_manifest(db, backup_path)?
     } else {
         let raw = fs::read_to_string(backup_path).map_err(|e| e.to_string())?;
         serde_json::from_str(&raw).map_err(|e| e.to_string())?
     };
 
+    restore_manifest_into_db(db, &manifest)
+}
+
+pub fn restore_manifest_into_db(db: &Database, manifest: &BackupManifest) -> Result<RestoreSummary, String> {
     let conn = db.writer.lock().map_err(|e| e.to_string())?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
 
@@ -397,13 +410,17 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         } else {
             0
         };
+        let preview = g
+            .preview_url
+            .as_deref()
+            .filter(|u| u.starts_with("http"));
         tx
             .execute(
                 "INSERT OR REPLACE INTO gifs (
                     id, title, filename, local_path, mime_type, file_size, content_hash, phash,
                     universe, primary_vibe, use_count, last_used_at, created_at, source_type,
-                    source_provider, source_url, source_id, share_url, media_state
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                    source_provider, source_url, source_id, share_url, preview_path, media_state
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     g.id,
                     g.title,
@@ -423,6 +440,7 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                     g.source_url,
                     g.source_id,
                     g.share_url,
+                    preview,
                     restore_state,
                 ],
             )

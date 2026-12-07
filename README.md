@@ -33,7 +33,11 @@
   </tr>
   <tr>
     <td><strong>🎭 Sort in a tap</strong><br />Triage reactions by mood with keyboard shortcuts.</td>
-    <td><strong>💾 Back up and restore</strong><br />Portable ZIPs include media, favourites, collections, and settings.</td>
+    <td><strong>☁️ Portable &amp; Drive backups</strong><br />Export consistent ZIP archives or sync automatically to your private Google Drive App Data folder.</td>
+  </tr>
+  <tr>
+    <td><strong>📥 Import links or custom clips</strong><br />Paste GIF/Tenor/KLIPY links or upload custom GIF, WebP, MP4, WebM, PNG, or JPG clips with automatic formatting and mood tagging.</td>
+    <td><strong>🔒 Vault-safe local storage</strong><br />User media copies safely into Windows AppData while KLIPY favourites stay clean CDN bookmarks.</td>
   </tr>
 </table>
 
@@ -68,13 +72,19 @@ npm run tauri dev
   - Development builds resolve `MIMORA_KLIPY_API_KEY` from the runtime environment.
   - **Remaining client-side risk:** Because requests originate directly from the desktop client to `api.klipy.com` without an intermediary backend proxy, client-side masking only raises the bar against static binary inspection (`strings`/scanners). An attacker with local debugger access, memory inspection, or TLS interception can still extract the active key at runtime; provider-side KLIPY rate limits, quota alerts, and secret rotation via CI releases remain necessary.
 
+## Google Drive Cloud Backup (OAuth 2.0)
+
+- **Scoped Access:** Uses only `https://www.googleapis.com/auth/drive.appdata` (hidden app-specific backup folder) and `https://www.googleapis.com/auth/userinfo.email`, encrypted locally via Windows DPAPI (`CryptProtectData`).
+- **Consistent Format:** Cloud sync writes the same portable `mimora-cloud-backup.zip` (`manifest.json` + local `media/` files + KLIPY bookmark references) alongside `mimora-cloud-manifest.json` for fast incremental metadata updates.
+- **Release Credentials:** Add `MIMORA_GOOGLE_CLIENT_ID` and `MIMORA_GOOGLE_CLIENT_SECRET` in GitHub Repository Actions Secrets (or configure a personal Desktop OAuth Client inside **Settings -> Google Drive Cloud Backup**).
+
 ## 🛠️ Build a release
 
 Create a version tag such as `v1.0.0` to run the Windows release workflow. It builds the installers and publishes them to GitHub Releases.
 
 ## 🌍 Website
 
-The responsive website is in [`site/`](site/). GitHub Actions deploys it to [mimora.kuberbassi.com](https://mimora.kuberbassi.com) when `site/` changes reach `main`.
+The responsive website is in [`site/`](site/), including [Privacy Policy](https://mimora.kuberbassi.com/privacy/) and [Terms of Service](https://mimora.kuberbassi.com/terms/). GitHub Actions deploys it to [mimora.kuberbassi.com](https://mimora.kuberbassi.com) when `site/` changes reach `main`.
 
 ```bash
 cd site

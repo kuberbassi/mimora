@@ -1,14 +1,18 @@
+import { useState } from "react";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
   ArrowsClockwise,
   CloudArrowDown,
-  CloudArrowUp,
+  CloudCheck,
   Cpu,
   DownloadSimple,
   FolderOpen,
   GithubLogo,
+  GoogleLogo,
+  Key,
   ShieldCheck,
+  SignOut,
 } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import type {
@@ -16,6 +20,7 @@ import type {
   BackupInfo,
   FfmpegProgress,
   FfmpegStatus,
+  GoogleDriveStatus,
   PasteMode,
   UpdateInfo,
   UpdateProgress,
@@ -61,13 +66,21 @@ interface SettingsViewProps {
   updateError: string | null;
   onSaveSettings: (override?: AppSettings, silent?: boolean) => void;
   onExportBackup: () => void;
-  onRestoreBackup: () => void;
+  onRestoreBackup?: () => void;
   onRequestFactoryReset: () => void;
   onInstallFfmpeg: () => void;
   onCheckUpdate: () => void;
   onInstallUpdate: () => void;
   onOpenGitHub: (url?: string) => void;
   onOpenLogs?: () => void;
+  gdriveStatus?: GoogleDriveStatus | null;
+  gdriveBusy?: boolean;
+  onConnectGdrive?: () => void;
+  onDisconnectGdrive?: () => void;
+  onToggleGdriveAutoSync?: (enabled: boolean) => void;
+  onSyncGdriveNow?: () => void;
+  onRestoreGdrive?: () => void;
+  onSaveGdriveOAuthClient?: (clientId: string, clientSecret: string) => void;
 }
 
 export function SettingsView({
@@ -84,14 +97,30 @@ export function SettingsView({
   updateError,
   onSaveSettings,
   onExportBackup,
-  onRestoreBackup,
   onRequestFactoryReset,
   onInstallFfmpeg,
   onCheckUpdate,
   onInstallUpdate,
   onOpenGitHub,
   onOpenLogs,
+  gdriveStatus,
+  gdriveBusy = false,
+  onConnectGdrive,
+  onDisconnectGdrive,
+  onToggleGdriveAutoSync,
+  onSyncGdriveNow,
+  onRestoreGdrive,
+  onSaveGdriveOAuthClient,
 }: SettingsViewProps) {
+  const [showOAuthSetup, setShowOAuthSetup] = useState(false);
+  const [oauthClientId, setOauthClientId] = useState("");
+  const [oauthClientSecret, setOauthClientSecret] = useState("");
+
+  const formatBytes = (bytes: number) => {
+    if (!bytes) return "0 MB";
+    const mb = bytes / (1024 * 1024);
+    return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+  };
   return (
     <div className="flex-1 overflow-y-auto p-1.5">
       <div className="max-w-2xl space-y-5 pb-6">
@@ -180,7 +209,7 @@ export function SettingsView({
           </div>
 
           <p className="text-xs leading-relaxed text-white/55">
-            Local snapshots save automatically. Export a portable ZIP to keep your media, favourites, collections, and settings together.
+            Connect Google Drive to sync and restore your library automatically across installs, or export an extra portable ZIP copy locally.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -189,21 +218,10 @@ export function SettingsView({
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.97 }}
               onClick={onExportBackup}
-              className="flex items-center gap-1.5 rounded-full liquid-pill-active px-4 py-2 text-xs font-semibold text-white"
+              className="flex items-center gap-1.5 rounded-full liquid-pill px-4 py-2 text-xs font-semibold text-white/90"
             >
               <CloudArrowDown size={15} weight="duotone" />
               Export ZIP
-            </motion.button>
-
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={onRestoreBackup}
-              className="flex items-center gap-1.5 rounded-full liquid-pill px-4 py-2 text-xs font-semibold text-white/90"
-            >
-              <CloudArrowUp size={15} weight="duotone" />
-              Restore
             </motion.button>
 
             <motion.button
@@ -217,6 +235,180 @@ export function SettingsView({
               Factory Reset
             </motion.button>
           </div>
+
+          {/* Google Drive Cloud Backup */}
+          {gdriveStatus && (
+            <div className="mt-2 space-y-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <GoogleLogo size={16} weight="bold" className="text-violet-300" />
+                  <span className="text-xs font-semibold text-white">
+                    Google Drive Cloud Backup
+                  </span>
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${
+                    gdriveStatus.connected
+                      ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/25"
+                      : "bg-white/10 text-white/55 border border-white/10"
+                  }`}
+                >
+                  {gdriveStatus.connected
+                    ? gdriveStatus.accountEmail || "Connected"
+                    : "Not connected"}
+                </span>
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-white/55">
+                Automatically backs up your portable ZIP archive (local GIFs/videos) and KLIPY link references to your private Google Drive App Data folder.
+              </p>
+
+              {gdriveStatus.connected ? (
+                <div className="space-y-3">
+                  <LiquidToggle
+                    checked={gdriveStatus.cloudSyncEnabled}
+                    onChange={(val) => onToggleGdriveAutoSync?.(val)}
+                    label="Automatic Google Drive sync"
+                    description="Syncs manifest and media changes quietly in the background"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-white/45">
+                    {gdriveStatus.lastSyncAt && (
+                      <span>
+                        Last synced:{" "}
+                        {new Date(gdriveStatus.lastSyncAt).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    )}
+                    {gdriveStatus.cloudItemCount > 0 && (
+                      <span>
+                        • {gdriveStatus.cloudItemCount} items ({formatBytes(gdriveStatus.cloudArchiveBytes)})
+                      </span>
+                    )}
+                  </div>
+
+                  {gdriveStatus.lastSyncError && (
+                    <p className="text-[11px] text-rose-300">{gdriveStatus.lastSyncError}</p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <motion.button
+                      type="button"
+                      disabled={gdriveBusy}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={onSyncGdriveNow}
+                      className="flex items-center gap-1.5 rounded-full liquid-pill-active px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      <CloudCheck size={14} weight="duotone" />
+                      {gdriveBusy ? "Syncing..." : "Sync Now"}
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      disabled={gdriveBusy}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={onRestoreGdrive}
+                      className="flex items-center gap-1.5 rounded-full liquid-pill px-3.5 py-1.5 text-xs font-medium text-white/90 disabled:opacity-50"
+                    >
+                      <CloudArrowDown size={14} weight="duotone" />
+                      Restore from Drive
+                    </motion.button>
+
+                    <button
+                      type="button"
+                      disabled={gdriveBusy}
+                      onClick={onDisconnectGdrive}
+                      className="ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-white/60 hover:bg-white/10 hover:text-white disabled:opacity-50"
+                    >
+                      <SignOut size={13} />
+                      Disconnect
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <motion.button
+                      type="button"
+                      disabled={gdriveBusy || !gdriveStatus.configured}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={onConnectGdrive}
+                      className="flex items-center gap-1.5 rounded-full liquid-pill-active px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      <GoogleLogo size={14} weight="bold" />
+                      {gdriveBusy ? "Waiting for browser..." : "Connect Google Drive"}
+                    </motion.button>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowOAuthSetup((v) => !v)}
+                      className="flex items-center gap-1 rounded-full liquid-pill px-3 py-1.5 text-[11px] font-medium text-white/75 hover:text-white"
+                    >
+                      <Key size={13} />
+                      {gdriveStatus.hasCustomClient
+                        ? "Edit Custom OAuth Client"
+                        : "Custom OAuth Client"}
+                    </button>
+                  </div>
+
+                  {!gdriveStatus.configured && (
+                    <p className="text-[11px] text-amber-200/80">
+                      Add your Google Desktop OAuth Client ID and Secret above (or configure them in GitHub Actions release secrets).
+                    </p>
+                  )}
+
+                  {showOAuthSetup && (
+                    <div className="space-y-2 rounded-xl bg-black/25 p-3 border border-white/[0.06]">
+                      <input
+                        value={oauthClientId}
+                        onChange={(e) => setOauthClientId(e.target.value)}
+                        placeholder="Google Desktop OAuth Client ID"
+                        className="h-8 w-full rounded-lg liquid-pill px-3 text-[11px] text-white placeholder:text-white/35 focus:outline-none"
+                      />
+                      <input
+                        type="password"
+                        value={oauthClientSecret}
+                        onChange={(e) => setOauthClientSecret(e.target.value)}
+                        placeholder="Google Desktop OAuth Client Secret"
+                        className="h-8 w-full rounded-lg liquid-pill px-3 text-[11px] text-white placeholder:text-white/35 focus:outline-none"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveGdriveOAuthClient?.("", "");
+                            setOauthClientId("");
+                            setOauthClientSecret("");
+                            setShowOAuthSetup(false);
+                          }}
+                          className="rounded-full px-3 py-1 text-[11px] text-white/60 hover:text-white"
+                        >
+                          Clear
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveGdriveOAuthClient?.(oauthClientId, oauthClientSecret);
+                            setShowOAuthSetup(false);
+                          }}
+                          className="rounded-full liquid-pill-active px-3 py-1 text-[11px] font-semibold text-white"
+                        >
+                          Save Client
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Offline Media Engine (FFmpeg Sidecar) */}

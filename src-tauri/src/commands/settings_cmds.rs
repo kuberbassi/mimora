@@ -1,8 +1,9 @@
 use crate::backup::{BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
+use crate::gdrive::{CloudSyncResult, GoogleDriveStatus};
 use crate::updater::UpdateInfo;
-use crate::{backup, ffmpeg, logger, register_shortcut, startup, updater, AppState};
+use crate::{backup, ffmpeg, gdrive, logger, register_shortcut, startup, updater, AppState};
 use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -151,4 +152,72 @@ pub async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
 #[tauri::command]
 pub async fn download_and_install_update(app: AppHandle, info: UpdateInfo) -> Result<(), String> {
     crate::install_update_with_lock(&app, &info).await
+}
+
+#[tauri::command]
+pub fn get_gdrive_status(state: State<'_, AppState>) -> GoogleDriveStatus {
+    gdrive::get_status(&state.app_data_dir)
+}
+
+#[tauri::command]
+pub fn save_gdrive_oauth_client(
+    state: State<'_, AppState>,
+    client_id: Option<String>,
+    client_secret: Option<String>,
+) -> Result<GoogleDriveStatus, String> {
+    gdrive::save_custom_oauth_client(
+        &state.app_data_dir,
+        client_id.as_deref(),
+        client_secret.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub async fn connect_gdrive(state: State<'_, AppState>) -> Result<GoogleDriveStatus, String> {
+    gdrive::connect_google_drive(&state.app_data_dir, &state.http).await
+}
+
+#[tauri::command]
+pub fn disconnect_gdrive(state: State<'_, AppState>) -> Result<GoogleDriveStatus, String> {
+    gdrive::disconnect(&state.app_data_dir)
+}
+
+#[tauri::command]
+pub fn set_gdrive_auto_sync(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<GoogleDriveStatus, String> {
+    let status = gdrive::set_cloud_sync_enabled(&state.app_data_dir, enabled)?;
+    if enabled {
+        state.schedule_auto_backup();
+    }
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn sync_gdrive_now(state: State<'_, AppState>) -> Result<CloudSyncResult, String> {
+    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+    gdrive::sync_to_drive(&state.db, &state.app_data_dir, &state.http, false).await
+}
+
+#[tauri::command]
+pub async fn restore_gdrive_backup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<RestoreSummary, String> {
+    let summary = gdrive::restore_from_drive(&state.db, &state.app_data_dir, &state.http).await?;
+    for dir in state.db.unique_media_dirs() {
+        let _ = app.asset_protocol_scope().allow_directory(&dir, false);
+    }
+    if let Ok(settings) = state.db.get_settings() {
+        let _ = register_shortcut(&app, &settings.shortcut, state.last_target.clone());
+        let _ = startup::set_enabled(settings.launch_at_startup);
+        crate::update_tray_shortcut(&app, &settings.shortcut);
+        crate::update_tray_startup(&app, settings.launch_at_startup);
+        crate::update_tray_auto_update(&app, settings.auto_update_check);
+        let _ = app.emit("settings-changed", settings);
+    }
+    state.media_notify.notify_one();
+    state.schedule_auto_backup();
+    Ok(summary)
 }

@@ -1,5 +1,5 @@
 use super::{attach_tag, sync_fts_row, Database, ImportSummary, SIDECAR};
-use crate::logic_engine::classify_and_tag_with_title;
+use crate::logic_engine::{classify_custom_media, format_vault_filename};
 use crate::media::{compute_dhash, hamming_hex, TenorRef};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
@@ -15,6 +15,7 @@ pub(super) fn mime_for(ext: &str) -> &'static str {
         "webm" => "video/webm",
         "mp4" => "video/mp4",
         "webp" => "image/webp",
+        "jpg" | "jpeg" => "image/jpeg",
         "apng" | "png" => "image/png",
         _ => "image/gif",
     }
@@ -117,10 +118,11 @@ impl Database {
         if !copy_to_library {
             return Ok(src_path.to_path_buf());
         }
+        let formatted = format_vault_filename(filename);
         let dest = self
             .media_dir
             .join("library")
-            .join(format!("{}_{}", &gif_id[..8.min(gif_id.len())], filename));
+            .join(format!("{}_{}", &gif_id[..8.min(gif_id.len())], formatted));
         if let Some(p) = dest.parent() {
             fs::create_dir_all(p).map_err(|e| e.to_string())?;
         }
@@ -137,6 +139,33 @@ impl Database {
         source_url: Option<&str>,
         share_url: Option<&str>,
         explicit_title: Option<&str>,
+        extra_tags: &[String],
+    ) -> Result<(String, bool), String> {
+        self.import_custom_file(
+            src_path,
+            copy_to_library,
+            source_provider,
+            source_url,
+            share_url,
+            explicit_title,
+            None,
+            None,
+            extra_tags,
+        )
+    }
+
+    /// Imports a local or custom-created media file, formatting filename, category, mood, and tags.
+    #[allow(clippy::too_many_arguments)]
+    pub fn import_custom_file(
+        &self,
+        src_path: &Path,
+        copy_to_library: bool,
+        source_provider: Option<&str>,
+        source_url: Option<&str>,
+        share_url: Option<&str>,
+        explicit_title: Option<&str>,
+        explicit_universe: Option<&str>,
+        explicit_vibe: Option<&str>,
         extra_tags: &[String],
     ) -> Result<(String, bool), String> {
         let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
@@ -224,8 +253,13 @@ impl Database {
             .unwrap_or_else(|| "gif".into());
 
         let id = Uuid::new_v4().to_string();
+        let vault_filename = if copy_to_library {
+            format_vault_filename(&filename)
+        } else {
+            filename.clone()
+        };
         let final_path = if copy_to_library {
-            let dest = self.media_dir.join("library").join(format!("{}_{}", &id[..8], filename));
+            let dest = self.media_dir.join("library").join(format!("{}_{}", &id[..8], vault_filename));
             if let Some(p) = dest.parent() {
                 fs::create_dir_all(p).map_err(|e| e.to_string())?;
             }
@@ -240,7 +274,13 @@ impl Database {
             .map(|s| s.to_string())
             .or_else(|| tenor.as_ref().map(|t| t.share_gif()));
 
-        let classified = classify_and_tag_with_title(&filename, explicit_title, extra_tags);
+        let classified = classify_custom_media(
+            &filename,
+            explicit_title,
+            explicit_universe,
+            explicit_vibe,
+            extra_tags,
+        );
         let now = Utc::now().to_rfc3339();
 
         conn.execute(
@@ -332,7 +372,7 @@ impl Database {
         let filename = format!("{clean_slug}.{ext}");
         let id = Uuid::new_v4().to_string();
         let bookmark_hash = format!("klipy:{ext_id}");
-        let classified = classify_and_tag_with_title(&filename, Some(title), extra_tags);
+        let classified = classify_custom_media(&filename, Some(title), None, None, extra_tags);
 
         conn.execute(
             "INSERT INTO gifs (

@@ -9,9 +9,11 @@ pub struct ClassificationResult {
 }
 
 const NOISE_TOKENS: &[&str] = &[
-    "gif", "mp4", "webm", "webp", "png", "apng", "tenor", "giphy", "klipy", "media", "final",
-    "copy", "download", "hd", "4k", "1080p", "720p", "v1", "v2", "the", "and", "for", "with",
-    "this", "that", "from", "of", "in", "to", "my", "a", "an", "is", "by", "on", "edit",
+    "gif", "mp4", "webm", "webp", "png", "apng", "jpg", "jpeg", "tenor", "giphy", "klipy",
+    "media", "final", "copy", "download", "export", "exported", "rendered", "trimmed", "img",
+    "pxl", "screen", "recording", "capcut", "noaudio", "hd", "4k", "2160p", "1080p", "720p",
+    "480p", "360p", "60fps", "30fps", "120fps", "24fps", "v1", "v2", "the", "and", "for",
+    "with", "this", "that", "from", "of", "in", "to", "my", "a", "an", "is", "by", "on", "edit",
 ];
 
 // Exact token matches for Anime, Manga, Cartoons, VTubers, and Animated Games.
@@ -340,10 +342,27 @@ fn is_random_hex_suffix(raw: &str) -> bool {
         && raw.chars().any(|c| c.is_ascii_digit())
 }
 
+fn split_camel_case(input: &str) -> String {
+    let mut out = String::with_capacity(input.len() + 8);
+    let mut prev: Option<char> = None;
+    for ch in input.chars() {
+        if let Some(p) = prev {
+            if (p.is_ascii_lowercase() || p.is_ascii_digit()) && ch.is_ascii_uppercase() {
+                out.push(' ');
+            }
+        }
+        out.push(ch);
+        prev = Some(ch);
+    }
+    out
+}
+
 pub fn tokenize(input: &str) -> Vec<String> {
-    let lower = decode_percent(input).to_lowercase();
+    let decoded = decode_percent(input);
+    let spaced = split_camel_case(&decoded);
+    let lower = spaced.to_lowercase();
     let stem = match lower.rsplit_once('.') {
-        Some((s, "gif" | "mp4" | "webm" | "webp" | "png" | "apng")) => s,
+        Some((s, "gif" | "mp4" | "webm" | "webp" | "png" | "apng" | "jpg" | "jpeg")) => s,
         _ => lower.as_str(),
     };
 
@@ -389,8 +408,11 @@ pub fn make_clean_title(filename: &str) -> String {
         if stem.chars().all(|c| c.is_ascii_digit()) {
             return format!("Clip {stem}");
         }
-        if stem.eq_ignore_ascii_case("tenor") {
-            return "Saved Reaction".to_string();
+        if matches!(
+            stem.to_lowercase().as_str(),
+            "tenor" | "giphy" | "img" | "vid" | "screen" | "export"
+        ) {
+            return "Custom Reaction".to_string();
         }
         return stem.to_string();
     }
@@ -441,6 +463,49 @@ pub fn classify_and_tag_with_title(
     explicit_title: Option<&str>,
     extra_tags: &[String],
 ) -> ClassificationResult {
+    classify_custom_media(filename_or_title, explicit_title, None, None, extra_tags)
+}
+
+/// Normalizes a user-uploaded filename into a safe ASCII slug while keeping extension intact.
+pub fn format_vault_filename(raw_name: &str) -> String {
+    let decoded = decode_percent(raw_name);
+    let (stem, ext) = decoded
+        .rsplit_once('.')
+        .map(|(s, e)| (s, e.to_ascii_lowercase()))
+        .unwrap_or((decoded.as_str(), "gif".to_string()));
+    let safe_ext = if ext.chars().all(|c| c.is_ascii_alphanumeric()) && !ext.is_empty() {
+        ext
+    } else {
+        "gif".to_string()
+    };
+    let clean_slug: String = split_camel_case(stem)
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let final_stem = if clean_slug.is_empty() {
+        "custom-reaction"
+    } else {
+        clean_slug
+            .get(..64)
+            .unwrap_or(&clean_slug)
+            .trim_end_matches('-')
+    };
+    format!("{final_stem}.{safe_ext}")
+}
+
+/// Classifies and auto-formats custom uploaded or URL media while respecting explicit overrides.
+pub fn classify_custom_media(
+    filename_or_title: &str,
+    explicit_title: Option<&str>,
+    explicit_universe: Option<&str>,
+    explicit_vibe: Option<&str>,
+    extra_tags: &[String],
+) -> ClassificationResult {
     let preferred_title = explicit_title.and_then(normalize_explicit_title);
     let combined_text = match preferred_title.as_deref() {
         Some(t) => format!("{t} {filename_or_title}"),
@@ -456,7 +521,16 @@ pub fn classify_and_tag_with_title(
         }
     }
 
-    let universe = detect_universe(&tokens, &decoded);
+    let mut universe = detect_universe(&tokens, &decoded);
+    if let Some(u) = explicit_universe.map(str::trim) {
+        if matches!(u, "anime_cartoon" | "live_meme") {
+            universe = if u == "anime_cartoon" {
+                "anime_cartoon"
+            } else {
+                "live_meme"
+            };
+        }
+    }
 
     let joined_tokens = format!(" {} ", tokens.join(" "));
     let is_devil_may_cry = joined_tokens.contains(" devil may cry ");
@@ -491,7 +565,12 @@ pub fn classify_and_tag_with_title(
             best = Some((rule.id, score));
         }
     }
-    let primary_vibe = best.map(|(id, _)| id).unwrap_or("general").to_string();
+    let mut primary_vibe = best.map(|(id, _)| id).unwrap_or("general").to_string();
+    if let Some(v) = explicit_vibe.map(str::trim) {
+        if VIBE_RULES.iter().any(|r| r.id == v) || v == "general" {
+            primary_vibe = v.to_string();
+        }
+    }
 
     let mut auto_tags = tokens;
     if primary_vibe != "general" && !auto_tags.contains(&primary_vibe) {
@@ -792,5 +871,35 @@ mod tests {
         assert_eq!(classify_and_tag("nadeshiko-kagamihara-yuru-camp-smile.webp", &[]).primary_vibe, "relax");
         assert_eq!(classify_and_tag("umaru-chan-sleeping-bed-cozy.webp", &[]).primary_vibe, "tired");
         assert_eq!(classify_and_tag("maomao-apothecary-diaries-collapsed-tea.webp", &[]).primary_vibe, "tired");
+    }
+
+    #[test]
+    fn custom_upload_camel_case_and_overrides_format_cleanly() {
+        let auto = classify_custom_media(
+            "MyGojoHypeEdit_1080p_60fps_final.mp4",
+            None,
+            None,
+            None,
+            &[],
+        );
+        assert_eq!(auto.clean_title, "Gojo Hype");
+        assert_eq!(auto.universe, "anime_cartoon");
+        assert_eq!(auto.primary_vibe, "hype");
+        assert_eq!(
+            format_vault_filename("MyGojoHypeEdit (final)_60fps.MP4"),
+            "my-gojo-hype-edit-final-60fps.mp4"
+        );
+
+        let overridden = classify_custom_media(
+            "IMG_20261208_030512.mp4",
+            Some("Late Night Meme"),
+            Some("live_meme"),
+            Some("relax"),
+            &["custom".into()],
+        );
+        assert_eq!(overridden.clean_title, "Late Night Meme");
+        assert_eq!(overridden.universe, "live_meme");
+        assert_eq!(overridden.primary_vibe, "relax");
+        assert!(overridden.auto_tags.iter().any(|t| t == "custom"));
     }
 }

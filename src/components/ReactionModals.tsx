@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { Trash, WarningCircle, X } from "@phosphor-icons/react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { FilePlus, LinkSimple, Trash, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
+import type { CustomImportOptions } from "../api";
 import type { Collection, GifItem } from "../types";
 import { VIBES } from "../types";
 import { LiquidSelect } from "./LiquidSelect";
@@ -253,32 +255,113 @@ export function EditReactionModal({
 interface ImportUrlModalProps {
   open: boolean;
   importing: boolean;
+  initialFiles?: string[];
   onClose: () => void;
-  onImport: (url: string, favorite: boolean) => Promise<boolean>;
+  onImport: (
+    url: string,
+    favorite: boolean,
+    options?: Omit<CustomImportOptions, "favorite">
+  ) => Promise<boolean>;
+  onUploadFiles?: (
+    filePaths: string[],
+    options: CustomImportOptions
+  ) => Promise<boolean>;
 }
+
+const CUSTOM_UPLOAD_EXTENSIONS = ["gif", "webp", "mp4", "webm", "apng", "png", "jpg", "jpeg"];
 
 export function ImportUrlModal({
   open,
   importing,
+  initialFiles,
   onClose,
   onImport,
+  onUploadFiles,
 }: ImportUrlModalProps) {
+  const [mode, setMode] = useState<"url" | "upload">("url");
   const [urlInput, setUrlInput] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
+  const [customTitle, setCustomTitle] = useState("");
+  const [universe, setUniverse] = useState("");
+  const [vibe, setVibe] = useState("");
+  const [tagsText, setTagsText] = useState("");
   const [favorite, setFavorite] = useState(true);
 
-  const submit = async () => {
-    const trimmed = urlInput.trim();
-    if (!trimmed || importing) return;
-    const ok = await onImport(trimmed, favorite);
-    if (ok) {
-      setUrlInput("");
+  useEffect(() => {
+    if (!open) return;
+    if (initialFiles && initialFiles.length > 0) {
+      setMode("upload");
+      setSelectedFiles(initialFiles);
+    }
+  }, [open, initialFiles]);
+
+  const parsedTags = tagsText
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const pickFiles = async () => {
+    try {
+      const picked = await openDialog({
+        multiple: true,
+        filters: [
+          {
+            name: "GIF, Video & Reaction Images",
+            extensions: CUSTOM_UPLOAD_EXTENSIONS,
+          },
+        ],
+      });
+      if (Array.isArray(picked) && picked.length > 0) {
+        setSelectedFiles((prev) => {
+          const next = new Set(prev);
+          for (const p of picked) next.add(p);
+          return [...next];
+        });
+      } else if (typeof picked === "string") {
+        setSelectedFiles((prev) => (prev.includes(picked) ? prev : [...prev, picked]));
+      }
+    } catch {
+      // Cancelled
     }
   };
 
+  const resetFields = () => {
+    setUrlInput("");
+    setSelectedFiles([]);
+    setCustomTitle("");
+    setUniverse("");
+    setVibe("");
+    setTagsText("");
+  };
+
+  const submit = async () => {
+    if (importing) return;
+    const opts: Omit<CustomImportOptions, "favorite"> = {
+      title: customTitle.trim() || undefined,
+      universe: universe || undefined,
+      primaryVibe: vibe || undefined,
+      extraTags: parsedTags.length > 0 ? parsedTags : undefined,
+    };
+
+    if (mode === "url") {
+      const trimmed = urlInput.trim();
+      if (!trimmed) return;
+      const ok = await onImport(trimmed, favorite, opts);
+      if (ok) resetFields();
+    } else {
+      if (selectedFiles.length === 0 || !onUploadFiles) return;
+      const ok = await onUploadFiles(selectedFiles, { ...opts, favorite });
+      if (ok) resetFields();
+    }
+  };
+
+  const canSubmit =
+    mode === "url" ? Boolean(urlInput.trim()) : selectedFiles.length > 0 && Boolean(onUploadFiles);
+
   return (
-    <GlassModal open={open} onClose={onClose}>
+    <GlassModal open={open} maxWidth="max-w-lg" onClose={onClose}>
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-white">Import GIF from URL</h3>
+        <h3 className="text-sm font-semibold text-white">Import or Upload Reaction</h3>
         <button
           type="button"
           onClick={onClose}
@@ -288,20 +371,148 @@ export function ImportUrlModal({
         </button>
       </div>
 
-      <div>
-        <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
-          Paste direct GIF, Google Images, Tenor, or KLIPY link
-        </span>
-        <input
-          autoFocus
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") submit();
-          }}
-          placeholder="https://..."
-          className="h-10 w-full rounded-xl liquid-pill px-3.5 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
-        />
+      {/* Mode Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-full p-1 liquid-bar">
+        <button
+          type="button"
+          onClick={() => setMode("url")}
+          className={`flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+            mode === "url" ? "liquid-pill-active text-white" : "text-white/60 hover:text-white"
+          }`}
+        >
+          <LinkSimple size={14} weight="duotone" />
+          From Link
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("upload")}
+          className={`flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
+            mode === "upload" ? "liquid-pill-active text-white" : "text-white/60 hover:text-white"
+          }`}
+        >
+          <UploadSimple size={14} weight="duotone" />
+          Upload Custom
+        </button>
+      </div>
+
+      {mode === "url" ? (
+        <div>
+          <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
+            Direct GIF, WebP, MP4, Google Images, Tenor, or KLIPY link
+          </span>
+          <input
+            autoFocus
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submit();
+            }}
+            placeholder="https://..."
+            className="h-10 w-full rounded-xl liquid-pill px-3.5 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+          />
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <button
+            type="button"
+            onClick={pickFiles}
+            className="flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-violet-300/30 bg-white/[0.03] px-4 py-5 text-center transition-colors hover:border-violet-300/60 hover:bg-white/[0.06]"
+          >
+            <FilePlus size={24} weight="duotone" className="text-violet-300" />
+            <span className="text-xs font-medium text-white">
+              Choose custom GIF, WebP, MP4, WebM, PNG, or JPG files
+            </span>
+            <span className="text-[11px] text-white/45">
+              Or drop files anywhere on Mimora. Files copy into your vault &amp; format automatically.
+            </span>
+          </button>
+
+          {selectedFiles.length > 0 && (
+            <div className="max-h-28 space-y-1 overflow-y-auto rounded-xl bg-black/25 p-2">
+              {selectedFiles.map((file) => {
+                const label = file.split(/[\\/]/).pop() || file;
+                return (
+                  <div
+                    key={file}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.05] px-2.5 py-1 text-[11px] text-white/85"
+                  >
+                    <span className="truncate">{label}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedFiles((prev) => prev.filter((item) => item !== file))
+                      }
+                      className="text-white/45 hover:text-rose-300"
+                    >
+                      <X size={12} weight="bold" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Formatting & Auto-Tagging Overrides */}
+      <div className="space-y-3 rounded-2xl bg-white/[0.03] p-3 border border-white/[0.06]">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div>
+            <span className="mb-1.5 block px-0.5 text-[11px] font-medium text-white/60">
+              {mode === "upload" && selectedFiles.length > 1
+                ? "Title (auto per file)"
+                : "Title (optional)"}
+            </span>
+            <input
+              disabled={mode === "upload" && selectedFiles.length > 1}
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+              placeholder="Auto-format from filename"
+              className="h-9 w-full rounded-xl liquid-pill px-3 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50 disabled:opacity-45"
+            />
+          </div>
+          <div>
+            <span className="mb-1.5 block px-0.5 text-[11px] font-medium text-white/60">
+              Extra Tags (comma separated)
+            </span>
+            <input
+              value={tagsText}
+              onChange={(e) => setTagsText(e.target.value)}
+              placeholder="custom, reaction, edit"
+              className="h-9 w-full rounded-xl liquid-pill px-3 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <span className="mb-1.5 block px-0.5 text-[11px] font-medium text-white/60">
+              Category
+            </span>
+            <LiquidSelect
+              value={universe}
+              options={[
+                { value: "", label: "Auto-detect" },
+                { value: "anime_cartoon", label: "Anime & Cartoons" },
+                { value: "live_meme", label: "Live & Memes" },
+              ]}
+              onChange={setUniverse}
+            />
+          </div>
+          <div>
+            <span className="mb-1.5 block px-0.5 text-[11px] font-medium text-white/60">
+              Mood
+            </span>
+            <LiquidSelect
+              value={vibe}
+              options={[
+                { value: "", label: "Auto-detect" },
+                ...VIBES.map((v) => ({ value: v.id, label: v.label })),
+              ]}
+              onChange={setVibe}
+            />
+          </div>
+        </div>
       </div>
 
       <LiquidToggle
@@ -321,11 +532,15 @@ export function ImportUrlModal({
         </button>
         <button
           type="button"
-          disabled={importing || !urlInput.trim()}
+          disabled={importing || !canSubmit}
           onClick={submit}
           className="rounded-full liquid-pill-active px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
         >
-          {importing ? "Importing..." : "Import"}
+          {importing
+            ? "Importing..."
+            : mode === "upload"
+              ? `Upload${selectedFiles.length > 0 ? ` (${selectedFiles.length})` : ""}`
+              : "Import"}
         </button>
       </div>
     </GlassModal>

@@ -50,7 +50,17 @@ export function Footer() {
           </a>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <nav aria-label="Legal" className="flex items-center gap-3 text-xs text-white/55 mr-1">
+            <a href="/privacy/" className="transition-colors hover:text-violet-300">
+              Privacy Policy
+            </a>
+            <span aria-hidden="true" className="text-white/20">·</span>
+            <a href="/terms/" className="transition-colors hover:text-violet-300">
+              Terms of Service
+            </a>
+          </nav>
+
           <a
             href="https://github.com/kuberbassi/mimora"
             target="_blank"

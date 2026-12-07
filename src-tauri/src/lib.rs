@@ -3,6 +3,7 @@ mod clipboard_win;
 mod commands;
 mod db;
 mod ffmpeg;
+mod gdrive;
 mod klipy_cred;
 mod logger;
 mod logic_engine;
@@ -784,7 +785,46 @@ async fn process_job(db: &Database, http: &reqwest::Client, app_data_dir: &Path,
     );
 }
 
-fn spawn_backup_worker(db: Arc<Database>, app_data_dir: PathBuf, notify: Arc<Notify>) {
+fn spawn_backup_worker(
+    app: AppHandle,
+    db: Arc<Database>,
+    http: reqwest::Client,
+    app_data_dir: PathBuf,
+    notify: Arc<Notify>,
+) {
+    let cloud_notify = Arc::new(Notify::new());
+    let cloud_notify_c = cloud_notify.clone();
+    let app_c = app.clone();
+    let db_cloud = db.clone();
+    let dir_cloud = app_data_dir.clone();
+
+    // Separate 15s-debounced cloud sync worker so rapid triage/starring batches into 1 Drive upload.
+    tauri::async_runtime::spawn(async move {
+        loop {
+            cloud_notify_c.notified().await;
+            loop {
+                tokio::select! {
+                    _ = cloud_notify_c.notified() => continue,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => break,
+                }
+            }
+            if !gdrive::is_auto_sync_ready(&dir_cloud) {
+                continue;
+            }
+            match gdrive::sync_to_drive(&db_cloud, &dir_cloud, &http, false).await {
+                Ok(res) if res.uploaded_zip || res.uploaded_manifest => {
+                    let _ = app_c.emit("gdrive-status-changed", gdrive::get_status(&dir_cloud));
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    logger::warn(&format!("Google Drive auto-sync failed: {err}"));
+                    let _ = app_c.emit("gdrive-status-changed", gdrive::get_status(&dir_cloud));
+                }
+            }
+            trim_working_set();
+        }
+    });
+
     tauri::async_runtime::spawn(async move {
         loop {
             notify.notified().await;
@@ -796,12 +836,20 @@ fn spawn_backup_worker(db: Arc<Database>, app_data_dir: PathBuf, notify: Arc<Not
             }
             let db_c = db.clone();
             let dir_c = app_data_dir.clone();
-            let _ = tokio::task::spawn_blocking(move || {
+            let ok = tokio::task::spawn_blocking(move || {
                 if let Err(err) = backup::write_auto_backup(&db_c, &dir_c) {
                     logger::error(&format!("Auto-backup failed: {err}"));
+                    false
+                } else {
+                    true
                 }
             })
-            .await;
+            .await
+            .unwrap_or(false);
+
+            if ok && gdrive::is_auto_sync_ready(&app_data_dir) {
+                cloud_notify.notify_one();
+            }
         }
     });
 }
@@ -880,21 +928,6 @@ pub fn run() {
             let latest_update = Arc::new(Mutex::new(None));
             let http = media::http_client();
 
-            if db.total_count().unwrap_or(0) == 0 {
-                if let Ok(cwd) = std::env::current_dir() {
-                    let candidates = [
-                        cwd.join("exported-gifs"),
-                        cwd.parent().map(|p| p.join("exported-gifs")).unwrap_or_default(),
-                    ];
-                    for dir in candidates {
-                        if dir.is_dir() {
-                            let _ = db.import_folder(&dir, false);
-                            break;
-                        }
-                    }
-                }
-            }
-
             spawn_media_worker(
                 app.handle().clone(),
                 db.clone(),
@@ -902,7 +935,13 @@ pub fn run() {
                 data_dir.clone(),
                 media_notify.clone(),
             );
-            spawn_backup_worker(db.clone(), data_dir.clone(), backup_notify.clone());
+            spawn_backup_worker(
+                app.handle().clone(),
+                db.clone(),
+                http.clone(),
+                data_dir.clone(),
+                backup_notify.clone(),
+            );
 
             let settings = db.get_settings().unwrap_or_default();
             if settings.launch_at_startup && !cfg!(debug_assertions) {
@@ -1247,6 +1286,7 @@ pub fn run() {
             commands::library_cmds::delete_collection,
             commands::media_cmds::import_folder,
             commands::media_cmds::import_files,
+            commands::media_cmds::import_custom_files,
             commands::media_cmds::import_from_url,
             commands::media_cmds::copy_and_use_gif,
             commands::media_cmds::prepare_drag_file,
@@ -1271,6 +1311,13 @@ pub fn run() {
             commands::settings_cmds::check_for_update,
             commands::settings_cmds::get_cached_update,
             commands::settings_cmds::download_and_install_update,
+            commands::settings_cmds::get_gdrive_status,
+            commands::settings_cmds::save_gdrive_oauth_client,
+            commands::settings_cmds::connect_gdrive,
+            commands::settings_cmds::disconnect_gdrive,
+            commands::settings_cmds::set_gdrive_auto_sync,
+            commands::settings_cmds::sync_gdrive_now,
+            commands::settings_cmds::restore_gdrive_backup,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Mimora");

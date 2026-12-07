@@ -3,11 +3,13 @@ import type {
   AppSettings,
   BackupInfo,
   CategoryCounts,
+  CloudSyncResult,
   Collection,
   ExternalGifResult,
   ExternalSearchResponse,
   FfmpegStatus,
   GifItem,
+  GoogleDriveStatus,
   ImportSummary,
   RestoreSummary,
   SearchResponse,
@@ -88,6 +90,28 @@ export async function importFolder(
 
 export async function importFiles(filePaths: string[]): Promise<ImportSummary> {
   return invoke("import_files", { filePaths });
+}
+
+export interface CustomImportOptions {
+  title?: string;
+  universe?: string;
+  primaryVibe?: string;
+  extraTags?: string[];
+  favorite?: boolean;
+}
+
+export async function importCustomFiles(
+  filePaths: string[],
+  options: CustomImportOptions = {}
+): Promise<ImportSummary> {
+  return invoke("import_custom_files", {
+    filePaths,
+    title: options.title?.trim() || null,
+    universe: options.universe || null,
+    primaryVibe: options.primaryVibe || null,
+    extraTags: options.extraTags ?? null,
+    favorite: options.favorite ?? false,
+  });
 }
 
 export async function copyAndUseGif(
@@ -212,8 +236,19 @@ export async function prepareDragFile(gifId: string): Promise<string> {
   return invoke("prepare_drag_file", { gifId });
 }
 
-export async function importFromUrl(url: string, favorite = false): Promise<GifItem> {
-  return invoke("import_from_url", { url, favorite });
+export async function importFromUrl(
+  url: string,
+  favorite = false,
+  options: Omit<CustomImportOptions, "favorite"> = {}
+): Promise<GifItem> {
+  return invoke("import_from_url", {
+    url,
+    favorite,
+    title: options.title?.trim() || null,
+    universe: options.universe || null,
+    primaryVibe: options.primaryVibe || null,
+    extraTags: options.extraTags ?? null,
+  });
 }
 
 export async function getAppVersion(): Promise<string> {
@@ -238,4 +273,38 @@ export async function checkForUpdate(): Promise<UpdateInfo> {
 
 export async function downloadAndInstallUpdate(info: UpdateInfo): Promise<void> {
   return invoke("download_and_install_update", { info });
+}
+
+export async function getGdriveStatus(): Promise<GoogleDriveStatus> {
+  return invoke("get_gdrive_status");
+}
+
+export async function saveGdriveOAuthClient(
+  clientId?: string,
+  clientSecret?: string
+): Promise<GoogleDriveStatus> {
+  return invoke("save_gdrive_oauth_client", {
+    clientId: clientId?.trim() || null,
+    clientSecret: clientSecret?.trim() || null,
+  });
+}
+
+export async function connectGdrive(): Promise<GoogleDriveStatus> {
+  return invoke("connect_gdrive");
+}
+
+export async function disconnectGdrive(): Promise<GoogleDriveStatus> {
+  return invoke("disconnect_gdrive");
+}
+
+export async function setGdriveAutoSync(enabled: boolean): Promise<GoogleDriveStatus> {
+  return invoke("set_gdrive_auto_sync", { enabled });
+}
+
+export async function syncGdriveNow(): Promise<CloudSyncResult> {
+  return invoke("sync_gdrive_now");
+}
+
+export async function restoreGdriveBackup(): Promise<RestoreSummary> {
+  return invoke("restore_gdrive_backup");
 }

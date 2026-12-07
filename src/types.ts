@@ -132,6 +132,28 @@ export interface BackupInfo {
   totalGifs: number;
 }
 
+export interface GoogleDriveStatus {
+  configured: boolean;
+  hasBundledClient: boolean;
+  hasCustomClient: boolean;
+  connected: boolean;
+  accountEmail: string | null;
+  accountName: string | null;
+  cloudSyncEnabled: boolean;
+  lastSyncAt: string | null;
+  lastSyncError: string | null;
+  cloudItemCount: number;
+  cloudArchiveBytes: number;
+}
+
+export interface CloudSyncResult {
+  uploadedZip: boolean;
+  uploadedManifest: boolean;
+  totalItems: number;
+  localMediaFiles: number;
+  syncedAt: string;
+}
+
 export interface RestoreSummary {
   gifsRestored: number;
   collectionsRestored: number;
