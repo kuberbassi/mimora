@@ -35,7 +35,7 @@
 | **KLIPY Discover** | Infinite scroll powered by KLIPY Production API with direct 1-click copy/paste, `Powered by KLIPY` attribution, persistent `customer_id`, and instant Star to Favourites |
 | **Tray & Memory Engine** | Single-instance guard, `0`-WebView `--autostart` Windows tray launch (~8.6 MB RAM), virtualized grid unloading, minimize suspend, and post-destroy working-set trim |
 | **Auto-Updates** | Optional background check against GitHub latest release with 1-click passive installer download &amp; SHA-256 verification |
-| **Portable Backup** | Debounced local snapshots, 1-click `.zip` export and restore, and clean factory reset (library, packs, settings, API key, sidecar) |
+| **Portable Backup** | Debounced local snapshots, 1-click `.zip` export and restore with media, favourites, collections, and settings, plus a clean factory reset for the library, packs, and sidecar |
 
 <br />
 
@@ -74,25 +74,22 @@ npm run tauri build
 
 ## KLIPY Production API &amp; Public Configuration
 
-Mimora is built against the **KLIPY GIF API v1** (`api.klipy.com/api/v1`) for online GIF discovery with `Powered by KLIPY` attribution, direct CDN media rendering (`static*.klipy.com`), and a persistent anonymous per-install `customer_id` stored locally in SQLite.
+Mimora uses the **KLIPY GIF API v1** (`api.klipy.com/api/v1`) for online GIF discovery, with `Powered by KLIPY` attribution, direct CDN media rendering (`static*.klipy.com`), and an anonymous per-install `customer_id` stored locally in SQLite. The app does not expose a custom API key setting. Official release builds receive the key at compile time through GitHub Actions.
 
-Key resolution priority at runtime:
+Add the key as an environment secret named `MIMORA_KLIPY_API_KEY` under the repository's **Settings -> Environments -> release -> Environment secrets**. The release workflow validates the secret and injects it into Rust checks and the Windows installer build. Do not commit the key or add it to the app's settings.
 
-1. Custom override entered in **Settings -> KLIPY API** (stored encrypted at rest via Windows DPAPI).
-2. Runtime `MIMORA_KLIPY_API_KEY` environment variable.
-3. Compile-time `MIMORA_KLIPY_API_KEY` baked into official public release installers via GitHub Actions Secrets (`.github/workflows/release.yml`).
+To embed a key when building locally in PowerShell:
 
-To embed an approved production key when bundling locally:
-
-```bash
-MIMORA_KLIPY_API_KEY="your_klipy_production_key" npm run tauri build
+```powershell
+$env:MIMORA_KLIPY_API_KEY="your_klipy_production_key"
+npm run tauri build
 ```
 
 <br />
 
 ## Official Website (`site/`)
 
-The responsive product website (`mimora.kuberbassi.com`) lives under `site/`. It includes the interactive product preview, Windows download links, and search and social metadata.
+The responsive product website (`mimora.kuberbassi.com`) lives under `site/`. It includes the interactive product preview, Windows download links, and search and social metadata. GitHub Actions deploys it to Pages on pushes to `main` that change `site/**`.
 
 ```bash
 cd site
@@ -113,4 +110,3 @@ GitHub Actions builds and deploys the site to GitHub Pages whenever files under 
     </picture>
   </a>
 </div>
-
