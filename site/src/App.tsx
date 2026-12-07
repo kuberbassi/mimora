@@ -283,7 +283,7 @@ export default function App() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-60px" }}
                 transition={{ duration: 0.45 }}
-                className="liquid-surface rounded-3xl p-6 space-y-5"
+                className="liquid-surface rounded-3xl p-4 space-y-5 sm:p-6"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">App-Aware Paste</span>
@@ -300,12 +300,12 @@ export default function App() {
                   ].map((row) => (
                     <div
                       key={row.app}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl liquid-card px-4 py-2.5 text-xs"
+                      className="grid grid-cols-[minmax(0,1fr)_16px_minmax(0,1fr)] items-center gap-x-2 rounded-2xl liquid-card px-3 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)] sm:gap-x-3 sm:px-4"
                     >
-                      <span className="font-medium text-white/90">{row.app}</span>
-                      <ArrowRight size={13} className="hidden shrink-0 text-violet-300/70 sm:block" />
-                      <div className="flex items-center gap-2">
-                        <span className="text-white/65">{row.format}</span>
+                      <span className="min-w-0 font-medium text-white/90">{row.app}</span>
+                      <ArrowRight aria-hidden="true" size={13} className="mx-auto shrink-0 text-violet-300/70" />
+                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                        <span className="text-right text-white/65">{row.format}</span>
                         <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                           {row.badge}
                         </span>
