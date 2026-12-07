@@ -159,10 +159,6 @@ export async function clearRecentHistory(): Promise<void> {
   return invoke("clear_recent_history");
 }
 
-export async function testKlipyKey(apiKey: string): Promise<boolean> {
-  return invoke("test_klipy_key", { apiKey });
-}
-
 export async function matchOwnedUrls(urls: string[]): Promise<Record<string, string>> {
   return invoke("match_owned_urls", { urls });
 }
