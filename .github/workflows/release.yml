@@ -38,8 +38,32 @@ jobs:
           npm test
           npm run build
 
+      - name: Verify KLIPY release secret
+        env:
+          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MIMORA_KLIPY_API_KEY)) {
+            throw "Missing MIMORA_KLIPY_API_KEY repository Actions secret."
+          }
+
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tagVersion = $env:GITHUB_REF_NAME -replace '^v', ''
+          $packageVersion = node -p "require('./package.json').version"
+          $tauriVersion = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $cargoVersion = (Select-String -Path "src-tauri/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"').Matches.Groups[1].Value
+          $versions = @($tagVersion, $packageVersion, $tauriVersion, $cargoVersion) | Select-Object -Unique
+          if ($versions.Count -ne 1) {
+            throw "Release tag and app versions must match. Found: tag=$tagVersion package=$packageVersion tauri=$tauriVersion cargo=$cargoVersion"
+          }
+
       - name: Run Rust checks before bundling
         working-directory: src-tauri
+        env:
+          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
         run: |
           cargo test
           cargo clippy --all-targets -- -D warnings
@@ -47,6 +71,7 @@ jobs:
       - name: Build Tauri Windows installers
         env:
           MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+        shell: pwsh
         run: npx tauri build
 
       - name: Generate SHA-256 checksums

@@ -1,20 +1,45 @@
+import { useEffect, useState } from "react";
 import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
 
-function getAutoCopyrightRange(): string {
-  const startYear = 2026;
-  const endYear = Math.max(2027, new Date().getFullYear());
-  return `${startYear}-${String(endYear).slice(-2)}`;
+const COPYRIGHT_START_YEAR = 2026;
+
+function getAutoCopyrightRange(currentYear = new Date().getFullYear()): string {
+  if (currentYear <= COPYRIGHT_START_YEAR) return String(COPYRIGHT_START_YEAR);
+  return `${COPYRIGHT_START_YEAR}-${String(currentYear).slice(-2)}`;
 }
 
 export function Footer() {
-  const years = getAutoCopyrightRange();
+  const [years, setYears] = useState(getAutoCopyrightRange);
+
+  useEffect(() => {
+    let timeoutId = 0;
+    const refreshYears = () => setYears(getAutoCopyrightRange());
+    const scheduleYearUpdate = () => {
+      const nextYear = new Date(new Date().getFullYear() + 1, 0, 1);
+      timeoutId = window.setTimeout(() => {
+        refreshYears();
+        scheduleYearUpdate();
+      }, Math.max(1, nextYear.getTime() - Date.now() + 50));
+    };
+
+    window.addEventListener("focus", refreshYears);
+    document.addEventListener("visibilitychange", refreshYears);
+    scheduleYearUpdate();
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("focus", refreshYears);
+      document.removeEventListener("visibilitychange", refreshYears);
+    };
+  }, []);
 
   return (
     <footer className="relative z-10 border-t border-white/[0.08]">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 py-7 sm:flex-row">
         <div className="flex items-center gap-2 text-xs text-white/55">
           <Copyright size={15} weight="regular" className="text-white/50 shrink-0" />
-          <span>{years}</span>
+          <span aria-label={`Copyright ${years.replace("-", " through 20")}`}>
+            {years}
+          </span>
           <a
             href="https://kuberbassi.com"
             target="_blank"

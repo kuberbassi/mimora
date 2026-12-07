@@ -47,7 +47,6 @@ import {
   searchGifs,
   setFavorite,
   showPicker,
-  testKlipyKey,
   updateGifMetadata,
 } from "./api";
 import mimoraLogo from "./assets/mimora-squircle.png";
@@ -112,7 +111,6 @@ export function App() {
     autoPaste: true,
     closeToTray: true,
     pasteMode: "smart",
-    klipyApiKey: "",
     alwaysAnimateGrid: true,
     autoUpdateCheck: true,
     launchAtStartup: false,
@@ -135,7 +133,6 @@ export function App() {
   });
   const [urlModalOpen, setUrlModalOpen] = useState(false);
   const [importingUrl, setImportingUrl] = useState(false);
-  const [testingKey, setTestingKey] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<GifItem | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
@@ -444,22 +441,6 @@ export function App() {
     }
   };
 
-  const handleTestKlipyKey = async () => {
-    if (!settings.klipyApiKey.trim()) {
-      showToast("Enter your KLIPY API key first");
-      return;
-    }
-    setTestingKey(true);
-    try {
-      const ok = await testKlipyKey(settings.klipyApiKey);
-      showToast(ok ? "KLIPY key verified and working" : "Key responded with no results");
-    } catch (e) {
-      showToast(`KLIPY check failed: ${String(e)}`);
-    } finally {
-      setTestingKey(false);
-    }
-  };
-
   const handleExportBackup = async () => {
     try {
       const dateStr = new Date().toISOString().slice(0, 10);
@@ -489,11 +470,7 @@ export function App() {
       setSettings(updatedSettings);
       refreshBackupInfo();
       await refreshLibrary(true);
-      showToast(
-        `Restored ${summary.gifsRestored} GIFs, ${summary.collectionsRestored} packs${
-          summary.apiKeyRestored ? ", and KLIPY API key" : ""
-        }`
-      );
+      showToast(`Restored ${summary.gifsRestored} GIFs, ${summary.collectionsRestored} packs, and settings`);
     } catch (e) {
       showToast(`Restore failed: ${String(e)}`);
     }
@@ -998,15 +975,12 @@ export function App() {
                   ffmpegStatus={ffmpegStatus}
                   installingFfmpeg={installingFfmpeg}
                   ffmpegProgress={ffmpegProgress}
-                  testingKey={testingKey}
                   updateInfo={updater.updateInfo}
                   checkingUpdate={updater.checkingUpdate}
                   installingUpdate={updater.installingUpdate}
                   updateProgress={updater.updateProgress}
                   updateError={updater.updateError}
-                  onChangeDraft={setSettings}
                   onSaveSettings={handleSaveSettings}
-                  onTestKlipyKey={handleTestKlipyKey}
                   onExportBackup={handleExportBackup}
                   onRestoreBackup={handleRestoreBackup}
                   onRequestFactoryReset={() => setConfirmResetOpen(true)}

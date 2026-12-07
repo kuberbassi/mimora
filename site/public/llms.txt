@@ -4,6 +4,8 @@
 
 Mimora keeps your local GIFs, MP4 loops, WebP reactions, collections, and favorites offline in SQLite with instant hotkey access from anywhere via `Ctrl + Shift + G`.
 
+The official website is a responsive product page with an interactive preview and current Windows release links. GitHub Actions builds and publishes it to GitHub Pages when files under `site/` are pushed to `main`.
+
 ## Links
 
 - Website: https://mimora.kuberbassi.com
@@ -19,11 +21,3 @@ Mimora keeps your local GIFs, MP4 loops, WebP reactions, collections, and favori
 - Zero-WebView Windows startup tray mode (~8.6 MB idle RAM) that creates WebView2 windows only on demand.
 - Built-in KLIPY Production Discover feed with attribution (`Powered by KLIPY`), plus 1-click Star-to-Favourites sync.
 
-## Creator
-
-- Name: Kuber Bassi
-- Role: Independent Software Engineer, Digital Product Builder, Musician & Guitarist
-- Location: New Delhi, India
-- Website: https://kuberbassi.com
-- Contact: me@kuberbassi.com
-- GitHub: https://github.com/kuberbassi

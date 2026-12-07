@@ -8,7 +8,7 @@ export interface LatestRelease {
   setupSizeLabel: string;
 }
 
-const FALLBACK_VERSION = "0.1.10";
+const FALLBACK_VERSION = "1.0.0";
 const FALLBACK: LatestRelease = {
   version: FALLBACK_VERSION,
   setupUrl: `https://github.com/kuberbassi/mimora/releases/download/v${FALLBACK_VERSION}/Mimora_${FALLBACK_VERSION}_x64-setup.exe`,

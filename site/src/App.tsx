@@ -145,7 +145,7 @@ export default function App() {
 
             <nav className="hidden md:flex items-center gap-1 text-xs font-medium text-white/65">
               {[
-                { id: "showcase", label: "Mockups" },
+                { id: "showcase", label: "Preview" },
                 { id: "engine", label: "Engine" },
                 { id: "controls", label: "Controls" },
               ].map((link) => (
@@ -172,7 +172,8 @@ export default function App() {
               </a>
               <a
                 href={release.setupUrl}
-                className="inline-flex items-center gap-2 rounded-full liquid-pill-active px-3.5 py-1.5 text-xs font-semibold text-white"
+                aria-label={`Download Mimora for Windows 11, version ${release.version}`}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full liquid-pill-active text-xs font-semibold text-white sm:h-auto sm:w-auto sm:gap-2 sm:px-3.5 sm:py-1.5"
               >
                 <Windows11Icon size={13} />
                 <span className="hidden sm:inline">Download</span>
@@ -192,7 +193,7 @@ export default function App() {
             >
               <Windows11Icon size={12} className="text-violet-300" />
               <span>Windows 11</span>
-              <span className="text-white/30">·</span>
+              <span aria-hidden="true" className="text-white/30">|</span>
               <span>v{release.version}</span>
             </motion.div>
 
@@ -200,7 +201,7 @@ export default function App() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto mt-6 max-w-4xl text-5xl font-bold tracking-[-0.045em] leading-[0.96] text-white sm:text-7xl lg:text-[5.5rem]"
+              className="mx-auto mt-6 max-w-4xl text-[clamp(2rem,9.5vw,3rem)] font-bold tracking-[-0.045em] leading-[1.02] text-white sm:text-7xl sm:leading-[0.96] lg:text-[5.5rem]"
             >
               All your GIFs.
               <br />
@@ -223,16 +224,16 @@ export default function App() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="mt-8 flex flex-wrap items-center justify-center gap-3"
+              className="mx-auto mt-8 grid w-full max-w-xs grid-cols-1 gap-3 sm:flex sm:w-auto sm:max-w-none sm:items-center sm:justify-center"
             >
               <a
                 href={release.setupUrl}
-                className="group inline-flex items-center gap-2.5 rounded-full liquid-pill-active px-6 py-3 text-sm font-semibold text-white"
+                className="group inline-flex h-12 w-full items-center justify-center gap-2.5 whitespace-nowrap rounded-full liquid-pill-active px-4 text-sm font-semibold text-white sm:h-auto sm:w-auto sm:px-6 sm:py-3"
               >
                 <Windows11Icon size={16} className="shrink-0" />
                 <span>Download for Windows 11</span>
-                <span className="rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-medium text-violet-100">
-                  v{release.version} · {release.setupSizeLabel}
+                <span className="hidden rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-medium text-violet-100 sm:inline-flex">
+                  v{release.version} | {release.setupSizeLabel}
                 </span>
               </a>
 
@@ -240,7 +241,7 @@ export default function App() {
                 href="https://github.com/kuberbassi/mimora"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-full liquid-pill px-5 py-3 text-sm font-medium text-white/90 hover:text-white"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full liquid-pill px-5 text-sm font-medium text-white/90 hover:text-white sm:h-auto sm:w-auto sm:py-3"
               >
                 <GithubLogo size={17} weight="duotone" />
                 <span>GitHub</span>
@@ -252,7 +253,7 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.5, delay: 0.28 }}
-              className="mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] font-medium text-white/45"
+              className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] font-medium text-white/45 sm:gap-x-5"
             >
               <span className="inline-flex items-center gap-1.5">
                 <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/80">
@@ -260,9 +261,9 @@ export default function App() {
                 </kbd>
                 Quick Picker
               </span>
-              <span>·</span>
+              <span aria-hidden="true" className="hidden sm:inline">|</span>
               <span>SQLite Local Vault</span>
-              <span>·</span>
+              <span aria-hidden="true" className="hidden sm:inline">|</span>
               <span>Zero-WebView Autostart</span>
             </motion.div>
           </section>
@@ -283,9 +284,9 @@ export default function App() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-60px" }}
                 transition={{ duration: 0.45 }}
-                className="liquid-surface rounded-3xl p-6 space-y-5"
+                className="liquid-surface rounded-3xl p-4 space-y-5 sm:p-6"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">App-Aware Paste</span>
                   <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[10px] text-violet-200">
                     Auto Target Detection
@@ -300,12 +301,12 @@ export default function App() {
                   ].map((row) => (
                     <div
                       key={row.app}
-                      className="flex items-center justify-between gap-3 rounded-2xl liquid-card px-4 py-2.5 text-xs"
+                      className="grid grid-cols-[minmax(0,1fr)_16px_minmax(0,1fr)] items-center gap-x-2 rounded-2xl liquid-card px-3 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_20px_minmax(0,1fr)] sm:gap-x-3 sm:px-4"
                     >
-                      <span className="font-medium text-white/90">{row.app}</span>
-                      <ArrowRight size={13} className="text-violet-300/70 shrink-0" />
-                      <div className="flex items-center gap-2">
-                        <span className="text-white/65">{row.format}</span>
+                      <span className="min-w-0 font-medium text-white/90">{row.app}</span>
+                      <ArrowRight aria-hidden="true" size={13} className="mx-auto shrink-0 text-violet-300/70" />
+                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
+                        <span className="text-right text-white/65">{row.format}</span>
                         <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
                           {row.badge}
                         </span>
@@ -323,7 +324,7 @@ export default function App() {
                 transition={{ duration: 0.45, delay: 0.06 }}
                 className="liquid-surface rounded-3xl p-6 space-y-5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">15 Instant Moods</span>
                   <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[10px] text-violet-200">
                     Offline Tokenizer

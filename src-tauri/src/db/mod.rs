@@ -93,7 +93,6 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     /// "smart" | "link" | "file" | "mp4"
     pub paste_mode: String,
-    pub klipy_api_key: String,
     #[serde(default = "default_true")]
     pub always_animate_grid: bool,
     #[serde(default = "default_true")]
@@ -109,7 +108,6 @@ impl Default for AppSettings {
             auto_paste: true,
             close_to_tray: true,
             paste_mode: "smart".to_string(),
-            klipy_api_key: String::new(),
             always_animate_grid: true,
             auto_update_check: true,
             launch_at_startup: false,
@@ -226,6 +224,11 @@ impl Database {
             media_dir,
         };
         db.migrate_logic()?;
+        {
+            let conn = db.writer.lock().map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM settings WHERE key = 'klipy_api_key'", [])
+                .map_err(|e| e.to_string())?;
+        }
         Ok(db)
     }
 

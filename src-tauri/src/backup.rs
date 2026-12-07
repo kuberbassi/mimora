@@ -2,6 +2,7 @@ use crate::db::{rebuild_fts_all, AppSettings, Database};
 use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -61,7 +62,6 @@ pub struct BackupInfo {
     pub auto_backup_path: String,
     pub last_auto_backup: Option<String>,
     pub total_gifs: i64,
-    pub has_api_key: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -69,7 +69,6 @@ pub struct BackupInfo {
 pub struct RestoreSummary {
     pub gifs_restored: usize,
     pub collections_restored: usize,
-    pub api_key_restored: bool,
 }
 
 pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<BackupManifest, String> {
@@ -242,18 +241,22 @@ pub fn get_backup_info(db: &Database, app_data_dir: &Path) -> Result<BackupInfo,
         .ok()
         .and_then(|m| m.modified().ok())
         .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339());
-    let settings = db.get_settings().unwrap_or_default();
     let total_gifs = db.total_count().unwrap_or(0);
     Ok(BackupInfo {
         auto_backup_path: path.to_string_lossy().to_string(),
         last_auto_backup,
         total_gifs,
-        has_api_key: !settings.klipy_api_key.trim().is_empty(),
     })
 }
 
 pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String> {
     let manifest = build_manifest(db, true)?;
+    if let Some(missing) = manifest.gifs.iter().find(|g| g.archived_rel_path.is_none()) {
+        return Err(format!(
+            "Cannot export a complete backup because a media file is missing: {}",
+            missing.filename
+        ));
+    }
     if let Some(p) = dest_zip.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
@@ -272,11 +275,11 @@ pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String
     let mut bundled = 0usize;
     for g in &manifest.gifs {
         if let Some(rel) = &g.archived_rel_path {
-            if let Ok(bytes) = fs::read(&g.local_path) {
-                if zip.start_file(rel, media_opts).is_ok() && zip.write_all(&bytes).is_ok() {
-                    bundled += 1;
-                }
-            }
+            let bytes = fs::read(&g.local_path)
+                .map_err(|e| format!("Failed to add {} to the backup: {e}", g.filename))?;
+            zip.start_file(rel, media_opts).map_err(|e| e.to_string())?;
+            zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            bundled += 1;
         }
     }
 
@@ -311,24 +314,56 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
 
         for g in &mut parsed.gifs {
-            if !Path::new(&g.local_path).is_file() {
-                if let Some(rel) = &g.archived_rel_path {
-                    if let Ok(mut entry) = archive.by_name(rel) {
-                        let clean_name = Path::new(rel)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .unwrap_or(&g.filename)
-                            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
-                            .replace("..", "_");
-                        let id_prefix = &g.id[..8.min(g.id.len())];
-                        let dest = restored_dir.join(format!("{}_{}", id_prefix, clean_name));
-                        if let Ok(mut out_f) = File::create(&dest) {
-                            let _ = std::io::copy(&mut entry, &mut out_f);
-                            g.local_path = dest.to_string_lossy().to_string();
-                        }
-                    }
-                }
+            let rel = g.archived_rel_path.as_deref().ok_or_else(|| {
+                format!("Backup is missing media for {}", g.filename)
+            })?;
+            let mut entry = archive
+                .by_name(rel)
+                .map_err(|_| format!("Backup archive is missing media for {}", g.filename))?;
+            let clean_name = Path::new(rel)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&g.filename)
+                .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
+                .replace("..", "_");
+            let safe_id: String = g
+                .id
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if safe_id.is_empty() {
+                return Err("Backup contains a media item with an invalid ID".to_string());
             }
+            let dest = restored_dir.join(format!("{}_{}", safe_id, clean_name));
+            let mut out_f = File::create(&dest).map_err(|e| e.to_string())?;
+            let copied = std::io::copy(&mut entry, &mut out_f).map_err(|e| e.to_string())?;
+            if copied != g.file_size.max(0) as u64 {
+                return Err(format!(
+                    "Backup media size does not match the manifest for {}",
+                    g.filename
+                ));
+            }
+            out_f.flush().map_err(|e| e.to_string())?;
+            let mut restored_file = File::open(&dest).map_err(|e| e.to_string())?;
+            let mut hasher = Sha256::new();
+            let mut buffer = [0_u8; 64 * 1024];
+            loop {
+                let read = restored_file
+                    .read(&mut buffer)
+                    .map_err(|e| e.to_string())?;
+                if read == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..read]);
+            }
+            let restored_hash = hex::encode(hasher.finalize());
+            if restored_hash != g.content_hash {
+                return Err(format!(
+                    "Backup media checksum does not match the manifest for {}",
+                    g.filename
+                ));
+            }
+            g.local_path = dest.to_string_lossy().to_string();
         }
         parsed
     } else {
@@ -336,16 +371,12 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         serde_json::from_str(&raw).map_err(|e| e.to_string())?
     };
 
-    // Restore settings (including KLIPY API key!)
-    db.save_settings(&manifest.settings)?;
-    let api_key_restored = !manifest.settings.klipy_api_key.trim().is_empty();
-
     let conn = db.writer.lock().map_err(|e| e.to_string())?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
 
     let mut gifs_restored = 0usize;
     for g in &manifest.gifs {
-        let inserted = tx
+        tx
             .execute(
                 "INSERT OR REPLACE INTO gifs (
                     id, title, filename, local_path, mime_type, file_size, content_hash, phash,
@@ -373,45 +404,66 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                     g.share_url,
                 ],
             )
-            .is_ok();
-        if inserted {
-            gifs_restored += 1;
-        }
+            .map_err(|e| e.to_string())?;
+        gifs_restored += 1;
         if g.is_favorite {
-            let _ = tx.execute(
+            tx.execute(
                 "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
                 params![g.id, Utc::now().to_rfc3339()],
-            );
+            )
+            .map_err(|e| e.to_string())?;
         }
         for t in &g.tags {
             let clean = t.trim().to_lowercase();
             if !clean.is_empty() {
-                let _ = tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![clean]);
-                let _ = tx.execute(
+                tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![clean])
+                    .map_err(|e| e.to_string())?;
+                tx.execute(
                     "INSERT OR IGNORE INTO gif_tags (gif_id, tag_id) SELECT ?1, id FROM tags WHERE name = ?2",
                     params![g.id, clean],
-                );
+                )
+                .map_err(|e| e.to_string())?;
             }
         }
     }
 
     let mut collections_restored = 0usize;
     for c in &manifest.collections {
-        if tx
+        let inserted = tx
             .execute(
                 "INSERT OR IGNORE INTO collections (id, name, description, created_at) VALUES (?1, ?2, ?3, ?4)",
                 params![c.id, c.name, c.description, c.created_at],
             )
-            .is_ok()
-        {
+            .map_err(|e| e.to_string())?;
+        if inserted > 0 {
             collections_restored += 1;
         }
         for gid in &c.gif_ids {
-            let _ = tx.execute(
+            tx.execute(
                 "INSERT OR IGNORE INTO collection_items (collection_id, gif_id, added_at) VALUES (?1, ?2, ?3)",
                 params![c.id, gid, Utc::now().to_rfc3339()],
-            );
+            )
+            .map_err(|e| e.to_string())?;
         }
+    }
+
+    let settings = &manifest.settings;
+    let pairs = [
+        ("shortcut", settings.shortcut.clone()),
+        ("auto_paste", settings.auto_paste.to_string()),
+        ("close_to_tray", settings.close_to_tray.to_string()),
+        ("paste_mode", settings.paste_mode.clone()),
+        ("always_animate_grid", settings.always_animate_grid.to_string()),
+        ("auto_update_check", settings.auto_update_check.to_string()),
+        ("launch_at_startup", settings.launch_at_startup.to_string()),
+    ];
+    for (key, value) in pairs {
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(|e| e.to_string())?;
     }
 
     rebuild_fts_all(&tx)?;
@@ -419,7 +471,6 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
     Ok(RestoreSummary {
         gifs_restored,
         collections_restored,
-        api_key_restored,
     })
 }
 
@@ -461,12 +512,36 @@ mod tests {
         let tmp = env::temp_dir().join(format!("mimora_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&tmp).unwrap();
         let db = Database::init(&tmp).unwrap();
+        {
+            let conn = db.writer.lock().unwrap();
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES ('klipy_api_key', 'legacy-secret')",
+                [],
+            )
+            .unwrap();
+        }
+        drop(db);
+        let db = Database::init(&tmp).unwrap();
+        {
+            let conn = db.reader.lock().unwrap();
+            let key_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM settings WHERE key = 'klipy_api_key'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(key_count, 0);
+        }
 
         let settings = AppSettings {
-            klipy_api_key: "test-klipy-secret-123".into(),
-            close_to_tray: true,
+            shortcut: "CommandOrControl+Alt+M".into(),
+            auto_paste: false,
+            close_to_tray: false,
+            paste_mode: "mp4".into(),
+            always_animate_grid: false,
+            auto_update_check: false,
             launch_at_startup: true,
-            ..Default::default()
         };
         db.save_settings(&settings).unwrap();
 
@@ -477,27 +552,45 @@ mod tests {
             .unwrap();
         assert!(inserted);
         db.set_favorite(&gif_id, true).unwrap();
+
+        let other_gif = tmp.join("unstarred-cat.gif");
+        fs::write(&other_gif, b"GIF89a_other_bytes").unwrap();
+        let (other_gif_id, other_inserted) = db
+            .import_single_file(&other_gif, false, None, None, None, &[])
+            .unwrap();
+        assert!(other_inserted);
+
         let col = db.create_collection("Fav Cats", "").unwrap();
         db.add_to_collection(&col.id, &gif_id).unwrap();
 
         let zip_path = tmp.join("backup.zip");
         let bundled = export_zip_backup(&db, &zip_path).unwrap();
-        assert_eq!(bundled, 1);
+        assert_eq!(bundled, 2);
+        fs::write(&other_gif, b"modified_live_file").unwrap();
 
         factory_reset(&db).unwrap();
         assert_eq!(db.total_count().unwrap(), 0);
-        assert_eq!(db.get_settings().unwrap().klipy_api_key, "");
 
         let summary = restore_backup(&db, &zip_path).unwrap();
-        assert_eq!(summary.gifs_restored, 1);
+        assert_eq!(summary.gifs_restored, 2);
         assert_eq!(summary.collections_restored, 1);
-        assert!(summary.api_key_restored);
-        assert_eq!(db.get_settings().unwrap().klipy_api_key, "test-klipy-secret-123");
-        assert!(db.get_settings().unwrap().launch_at_startup);
-        assert_eq!(db.total_count().unwrap(), 1);
-        assert!(db.get_gif(&gif_id).unwrap().is_favorite);
+        let restored_settings = db.get_settings().unwrap();
+        assert_eq!(restored_settings.shortcut, "CommandOrControl+Alt+M");
+        assert!(!restored_settings.auto_paste);
+        assert!(!restored_settings.close_to_tray);
+        assert_eq!(restored_settings.paste_mode, "mp4");
+        assert!(!restored_settings.always_animate_grid);
+        assert!(!restored_settings.auto_update_check);
+        assert!(restored_settings.launch_at_startup);
+        assert_eq!(db.total_count().unwrap(), 2);
+        let restored_favorite = db.get_gif(&gif_id).unwrap();
+        assert!(restored_favorite.is_favorite);
+        assert_eq!(fs::read(&restored_favorite.local_path).unwrap(), b"GIF89a_dummy_bytes");
+        let restored_other = db.get_gif(&other_gif_id).unwrap();
+        assert!(!restored_other.is_favorite);
+        assert_eq!(fs::read(&restored_other.local_path).unwrap(), b"GIF89a_other_bytes");
 
-        // Verify legacy backup JSON without newer toggle fields restores cleanly with defaults.
+        // Old backups may contain the retired custom key; ignore it and use defaults for new settings.
         let legacy_json = tmp.join("legacy.json");
         fs::write(
             &legacy_json,
@@ -516,11 +609,13 @@ mod tests {
             }"#,
         )
         .unwrap();
-        let legacy_summary = restore_backup(&db, &legacy_json).unwrap();
-        assert!(legacy_summary.api_key_restored);
-        assert!(db.get_settings().unwrap().always_animate_grid);
-        assert!(db.get_settings().unwrap().auto_update_check);
-        assert!(!db.get_settings().unwrap().launch_at_startup);
+        restore_backup(&db, &legacy_json).unwrap();
+        let legacy_settings = db.get_settings().unwrap();
+        assert_eq!(legacy_settings.shortcut, "CommandOrControl+Shift+G");
+        assert!(legacy_settings.auto_paste);
+        assert!(legacy_settings.always_animate_grid);
+        assert!(legacy_settings.auto_update_check);
+        assert!(!legacy_settings.launch_at_startup);
 
         let _ = fs::remove_dir_all(&tmp);
     }

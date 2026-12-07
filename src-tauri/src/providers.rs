@@ -24,13 +24,8 @@ pub struct ExternalSearchResponse {
 
 const EMBEDDED_KLIPY_API_KEY: Option<&str> = option_env!("MIMORA_KLIPY_API_KEY");
 
-/// Resolves the active KLIPY key: user override in Settings first, then runtime env,
-/// then compile-time `MIMORA_KLIPY_API_KEY` embedded in public release builds.
-pub fn resolve_klipy_api_key(user_override: &str) -> Option<String> {
-    let custom = user_override.trim();
-    if !custom.is_empty() {
-        return Some(custom.to_string());
-    }
+/// Resolves the runtime key first, then the release key embedded at compile time.
+fn resolve_klipy_api_key() -> Option<String> {
     if let Ok(env_key) = std::env::var("MIMORA_KLIPY_API_KEY") {
         let trimmed = env_key.trim();
         if !trimmed.is_empty() {
@@ -45,14 +40,13 @@ pub fn resolve_klipy_api_key(user_override: &str) -> Option<String> {
 
 pub async fn search_klipy(
     client: &reqwest::Client,
-    api_key: &str,
     query: &str,
     page: usize,
     per_page: usize,
     customer_id: Option<&str>,
 ) -> Result<ExternalSearchResponse, String> {
-    let resolved_key = resolve_klipy_api_key(api_key)
-        .ok_or_else(|| "Add your free KLIPY API key in Settings (klipy.com)".to_string())?;
+    let resolved_key = resolve_klipy_api_key()
+        .ok_or_else(|| "KLIPY Discover is unavailable in this build.".to_string())?;
     let base = format!("https://api.klipy.com/api/v1/{resolved_key}");
     let trimmed_q = query.trim();
     let url = if trimmed_q.is_empty() {
@@ -203,17 +197,4 @@ pub async fn download_to_temp(
     let bytes = res.bytes().await.map_err(|e| e.to_string())?;
     fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
     Ok(dest)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn user_override_takes_priority_for_klipy_key() {
-        assert_eq!(
-            resolve_klipy_api_key("  user-custom-key  ").as_deref(),
-            Some("user-custom-key")
-        );
-    }
 }
