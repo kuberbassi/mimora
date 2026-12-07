@@ -67,7 +67,6 @@ beforeEach(() => {
         autoPaste: true,
         closeToTray: true,
         pasteMode: "smart",
-        klipyApiKey: "",
         alwaysAnimateGrid: true,
         autoUpdateCheck: false,
         launchAtStartup: false,
