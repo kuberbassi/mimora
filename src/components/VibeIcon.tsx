@@ -10,6 +10,7 @@ import {
   Lightning,
   MoonStars,
   PersonSimple,
+  Skull,
   SmileyAngry,
   SmileyWink,
   SquaresFour,
@@ -45,6 +46,8 @@ export function VibeIcon({
       return <Crosshair size={size} weight={weight} />;
     case "tired":
       return <MoonStars size={size} weight={weight} />;
+    case "dead":
+      return <Skull size={size} weight={weight} />;
     case "sad":
       return <CloudRain size={size} weight={weight} />;
     case "reply":

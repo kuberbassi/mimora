@@ -3,7 +3,7 @@ pub mod import;
 pub mod queries;
 pub mod settings;
 
-use crate::logic_engine::classify_and_tag;
+use crate::logic_engine::classify_and_tag_with_title;
 use crate::media::TenorRef;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const LOGIC_VERSION: &str = "5";
+const LOGIC_VERSION: &str = "6";
 const CURRENT_SCHEMA_VERSION: i64 = 2;
 pub(super) const SIDECAR: &str = "mimora-sources.json";
 pub(super) const TAG_SEP: char = '\u{1f}';
@@ -256,8 +256,9 @@ impl Database {
 
         const OLD_VIBE_TAGS: &[&str] = &[
             "laugh", "fun", "hype", "love", "rage", "shock", "sarcasm", "serious", "tired",
-            "sad", "reply", "me_irl", "general", "shade", "relatable",
+            "dead", "sad", "reply", "me_irl", "general", "shade", "relatable",
         ];
+        let incremental_dead_only = ver.as_deref() == Some("5");
 
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         for (id, filename, source_url, current_title, raw_tags) in rows {
@@ -273,39 +274,54 @@ impl Database {
                 .filter(|t| !OLD_VIBE_TAGS.contains(t))
                 .map(|t| t.to_string())
                 .collect();
-            let classified = classify_and_tag(&filename, &preserved_tags);
-            let final_title = if current_title.trim().is_empty() {
-                classified.clean_title
+            let classified = classify_and_tag_with_title(
+                &filename,
+                (!current_title.trim().is_empty()).then_some(current_title.as_str()),
+                &preserved_tags,
+            );
+            if incremental_dead_only {
+                if classified.primary_vibe != "dead" {
+                    continue;
+                }
+                tx.execute(
+                    "UPDATE gifs SET primary_vibe = 'dead' WHERE id = ?1",
+                    params![id],
+                )
+                .map_err(|e| e.to_string())?;
             } else {
-                current_title
-            };
-            tx.execute(
-                "UPDATE gifs SET
-                    title = ?1,
-                    universe = ?2,
-                    primary_vibe = ?3,
-                    source_url = ?4,
-                    source_provider = COALESCE(?5, source_provider),
-                    source_id = COALESCE(?6, source_id),
-                    share_url = COALESCE(?7, share_url)
-                 WHERE id = ?8",
-                params![
-                    final_title,
-                    classified.universe,
-                    classified.primary_vibe,
-                    src,
-                    tenor.as_ref().map(|_| "tenor"),
-                    tenor.as_ref().map(|t| t.id.clone()),
-                    tenor.as_ref().map(|t| t.share_gif()),
-                    id
-                ],
-            )
-            .map_err(|e| e.to_string())?;
+                let final_title = if current_title.trim().is_empty() {
+                    classified.clean_title
+                } else {
+                    current_title
+                };
+                tx.execute(
+                    "UPDATE gifs SET
+                        title = ?1,
+                        universe = ?2,
+                        primary_vibe = ?3,
+                        source_url = ?4,
+                        source_provider = COALESCE(?5, source_provider),
+                        source_id = COALESCE(?6, source_id),
+                        share_url = COALESCE(?7, share_url)
+                     WHERE id = ?8",
+                    params![
+                        final_title,
+                        classified.universe,
+                        classified.primary_vibe,
+                        src,
+                        tenor.as_ref().map(|_| "tenor"),
+                        tenor.as_ref().map(|t| t.id.clone()),
+                        tenor.as_ref().map(|t| t.share_gif()),
+                        id
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+            }
 
             // Refresh mood/universe tags while keeping custom & provider tags intact
             tx.execute(
                 "DELETE FROM gif_tags WHERE gif_id = ?1 AND tag_id IN (
-                    SELECT id FROM tags WHERE name IN ('laugh','fun','hype','love','rage','shock','sarcasm','serious','tired','sad','reply','me_irl','general','shade','relatable')
+                    SELECT id FROM tags WHERE name IN ('laugh','fun','hype','love','rage','shock','sarcasm','serious','tired','dead','sad','reply','me_irl','general','shade','relatable')
                  )",
                 params![id],
             )
@@ -708,6 +724,41 @@ mod tests {
             .unwrap();
         assert_eq!(col_items[0].id, id_second);
         assert_eq!(col_items[1].id, id_first);
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn v5_to_v6_promotes_dead_gifs_without_wiping_manual_sorts() {
+        let tmp = env::temp_dir().join(format!("mimora_v6_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        {
+            let db = Database::init(&tmp).unwrap();
+            let skull = tmp.join("anime-skeletons-staring.webp");
+            let custom = tmp.join("regulus-corneas.gif");
+            fs::write(&skull, b"RIFF_skull").unwrap();
+            fs::write(&custom, b"GIF89a_regulus").unwrap();
+
+            let (skull_id, _) = db.import_single_file(&skull, false, None, None, None, &[]).unwrap();
+            let (custom_id, _) = db.import_single_file(&custom, false, None, None, None, &[]).unwrap();
+
+            // Simulate v5 DB where skull was previously 'serious' and user manually sorted Regulus as 'laugh'
+            db.update_gif_metadata(&skull_id, "Anime Skeletons Staring", "anime_cartoon", "serious", &[]).unwrap();
+            db.update_gif_metadata(&custom_id, "Regulus Corneas", "anime_cartoon", "laugh", &[]).unwrap();
+            {
+                let conn = db.writer.lock().unwrap();
+                conn.execute("UPDATE settings SET value = '5' WHERE key = 'logic_version'", [])
+                    .unwrap();
+            }
+        }
+
+        // Re-opening runs v5 -> v6 migration
+        let reopened = Database::init(&tmp).unwrap();
+        let all = reopened.list_gifs(&GifQuery::default()).unwrap();
+        let skull_row = all.iter().find(|g| g.filename == "anime-skeletons-staring.webp").unwrap();
+        let custom_row = all.iter().find(|g| g.filename == "regulus-corneas.gif").unwrap();
+        assert_eq!(skull_row.primary_vibe, "dead");
+        assert_eq!(custom_row.primary_vibe, "laugh");
 
         let _ = fs::remove_dir_all(&tmp);
     }

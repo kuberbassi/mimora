@@ -94,6 +94,15 @@ const VIBE_RULES: &[VibeRule] = &[
         words: &["destroy", "bite", "biting", "snap"],
     },
     VibeRule {
+        id: "dead",
+        primary_words: &[
+            "dead", "ded", "pikaded", "died", "dying", "death", "skull", "skulls", "skeleton",
+            "skeletons", "coffin", "grave", "graveyard", "rip", "wasted", "fatality", "deceased",
+            "corpse", "funeral", "tomb", "tombstone", "afterlife", "decaying", "marr",
+        ],
+        words: &["die", "doom", "reaper", "boned", "astronomia"],
+    },
+    VibeRule {
         id: "sad",
         primary_words: &[
             "sad", "cry", "crying", "tears", "rip", "pain", "oof", "depressed", "depression",
@@ -111,7 +120,7 @@ const VIBE_RULES: &[VibeRule] = &[
             "joke", "derp", "tehehehe", "xd", "humorous",
         ],
         words: &[
-            "dead", "carryminati", "carry", "minati", "ajey", "nagar", "kapil", "sharma", "bassi",
+            "carryminati", "carry", "minati", "ajey", "nagar", "kapil", "sharma", "bassi",
             "ashish", "chanchalani", "golmaal", "sanjay", "mishra", "babbulicious", "babbu",
             "auauau", "jethalal", "paresh", "rawal", "salman", "akshay", "arshad",
         ],
@@ -409,6 +418,7 @@ pub fn detect_universe(tokens: &[String], decoded_raw: &str) -> &'static str {
     "live_meme"
 }
 
+#[cfg(test)]
 pub fn classify_and_tag(filename_or_title: &str, extra_tags: &[String]) -> ClassificationResult {
     classify_and_tag_with_title(filename_or_title, None, extra_tags)
 }
@@ -438,6 +448,7 @@ pub fn classify_and_tag_with_title(
     let joined_tokens = format!(" {} ", tokens.join(" "));
     let is_devil_may_cry = joined_tokens.contains(" devil may cry ");
     let is_oshi_no_ko = joined_tokens.contains(" oshi no ko ");
+    let is_death_note = joined_tokens.contains(" death note ");
 
     let mut best: Option<(&'static str, usize)> = None;
     for rule in VIBE_RULES {
@@ -448,6 +459,9 @@ pub fn classify_and_tag_with_title(
                 continue;
             }
             if rule.id == "reply" && t == "no" && is_oshi_no_ko {
+                continue;
+            }
+            if rule.id == "dead" && t == "death" && is_death_note {
                 continue;
             }
             if rule.primary_words.contains(&t) {
@@ -741,5 +755,16 @@ mod tests {
         );
         assert_eq!(explicit.clean_title, "PA-san Bocchi The Rock");
         assert_eq!(explicit.universe, "anime_cartoon");
+    }
+
+    #[test]
+    fn dead_mood_with_skeleton_and_death_note_guard() {
+        assert_eq!(classify_and_tag("anime-skeletons-staring.webp", &[]).primary_vibe, "dead");
+        assert_eq!(classify_and_tag("coffin-dance-astronomia-meme.webp", &[]).primary_vibe, "dead");
+        assert_eq!(classify_and_tag("pikaded.mp4", &[]).primary_vibe, "dead");
+        assert_eq!(classify_and_tag("skull-skull-meme.mp4", &[]).primary_vibe, "dead");
+        assert_eq!(classify_and_tag("die-marr-jau.mp4", &[]).primary_vibe, "dead");
+        assert_eq!(classify_and_tag("ryuk-death-note-laughing-dark.webp", &[]).primary_vibe, "laugh");
+        assert_eq!(classify_and_tag("ryuk-death-note-eating-apple.webp", &[]).primary_vibe, "me_irl");
     }
 }
