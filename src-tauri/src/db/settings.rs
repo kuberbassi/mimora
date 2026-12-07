@@ -1,5 +1,4 @@
 use super::{AppSettings, Database};
-use crate::secrets;
 use rusqlite::{params, OptionalExtension};
 use uuid::Uuid;
 
@@ -49,7 +48,6 @@ impl Database {
                 "auto_paste" => s.auto_paste = v == "true",
                 "close_to_tray" => s.close_to_tray = v == "true",
                 "paste_mode" => s.paste_mode = v,
-                "klipy_api_key" => s.klipy_api_key = secrets::unprotect(&v),
                 "always_animate_grid" => s.always_animate_grid = v == "true",
                 "auto_update_check" => s.auto_update_check = v == "true",
                 "launch_at_startup" => s.launch_at_startup = v == "true",
@@ -61,13 +59,11 @@ impl Database {
 
     pub fn save_settings(&self, s: &AppSettings) -> Result<(), String> {
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
-        let protected_key = secrets::protect(&s.klipy_api_key);
         let pairs = [
             ("shortcut", s.shortcut.clone()),
             ("auto_paste", s.auto_paste.to_string()),
             ("close_to_tray", s.close_to_tray.to_string()),
             ("paste_mode", s.paste_mode.clone()),
-            ("klipy_api_key", protected_key),
             ("always_animate_grid", s.always_animate_grid.to_string()),
             ("auto_update_check", s.auto_update_check.to_string()),
             ("launch_at_startup", s.launch_at_startup.to_string()),
