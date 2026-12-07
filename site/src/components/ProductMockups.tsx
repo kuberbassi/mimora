@@ -310,8 +310,8 @@ export function ProductMockups() {
   return (
     <div className="space-y-5">
       {/* Interactive Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
-        <div className="inline-flex flex-wrap items-center gap-1 rounded-full p-1 liquid-bar">
+      <div className="mx-auto w-full max-w-sm sm:w-fit">
+        <div className="grid w-full grid-cols-2 gap-1 rounded-3xl p-1 liquid-bar sm:inline-flex sm:w-auto sm:grid-cols-none sm:rounded-full">
           {tabs.map((t) => {
             const active = tab === t.id;
             const TabIcon = t.Icon;
@@ -323,7 +323,7 @@ export function ProductMockups() {
                   setTab(t.id);
                   setPopoverOpen(false);
                 }}
-                className={`relative flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                className={`relative flex w-full items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium transition-colors sm:w-auto sm:px-4 sm:py-1.5 ${
                   active ? "text-white" : "text-white/60 hover:text-white"
                 }`}
               >
@@ -466,7 +466,7 @@ export function ProductMockups() {
               {/* Main Canvas */}
               <div className="relative flex flex-1 flex-col gap-3 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex flex-wrap items-center gap-1 rounded-full p-1 liquid-bar">
+                  <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto rounded-full p-1 liquid-bar [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-initial">
                     {[
                       { id: "all" as const, label: "All", count: "1,772", Icon: SquaresFour },
                       { id: "anime_cartoon" as const, label: "Anime & Cartoons", count: "921", Icon: FilmStrip },
@@ -479,7 +479,7 @@ export function ProductMockups() {
                           key={u.id}
                           type="button"
                           onClick={() => setUniverse(u.id)}
-                          className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                          className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
                             active
                               ? "liquid-pill-active text-white"
                               : "text-white/60 hover:text-white"
@@ -496,11 +496,15 @@ export function ProductMockups() {
                 </div>
 
                 {/* Mood Bar + Interactive Popover */}
-                <div className="relative flex flex-wrap items-center gap-1">
+                <div className={`relative flex max-w-full items-center gap-1 ${
+                  popoverOpen
+                    ? "flex-wrap overflow-visible"
+                    : "flex-nowrap overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:overflow-visible"
+                }`}>
                   <button
                     type="button"
                     onClick={() => setPopoverOpen((v) => !v)}
-                    className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
                       moodFilter !== "all" || popoverOpen
                         ? "liquid-pill-active text-white"
                         : "liquid-pill text-white/80"
@@ -527,7 +531,7 @@ export function ProductMockups() {
                           setMoodFilter(selected ? "all" : mid);
                           setPopoverOpen(false);
                         }}
-                        className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium ${
+                        className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium ${
                           selected
                             ? "liquid-pill-active text-white"
                             : "text-white/65 hover:bg-white/[0.06] hover:text-white"
@@ -545,7 +549,7 @@ export function ProductMockups() {
                       setMoodFilter(moodFilter === "relax" ? "all" : "relax");
                       setPopoverOpen(false);
                     }}
-                    className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium ${
+                    className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium ${
                       moodFilter === "relax"
                         ? "liquid-pill-active text-white"
                         : "text-white/65 hover:bg-white/[0.06] hover:text-white"
@@ -897,3 +901,4 @@ export function ProductMockups() {
     </div>
   );
 }
+
