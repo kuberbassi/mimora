@@ -21,12 +21,3 @@ The official website is a responsive product page with an interactive preview an
 - Zero-WebView Windows startup tray mode (~8.6 MB idle RAM) that creates WebView2 windows only on demand.
 - Built-in KLIPY Production Discover feed with attribution (`Powered by KLIPY`), plus 1-click Star-to-Favourites sync.
 
-## Creator
-
-- Name: Kuber Bassi
-- Role: Independent Software Engineer, Digital Product Builder, Musician & Guitarist
-- Location: New Delhi, India
-- Website: https://kuberbassi.com
-- Contact: me@kuberbassi.com
-- GitHub: https://github.com/kuberbassi
-
