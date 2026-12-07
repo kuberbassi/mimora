@@ -12,7 +12,6 @@ permissions:
 jobs:
   release-windows:
     runs-on: windows-latest
-    environment: release
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -45,7 +44,7 @@ jobs:
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:MIMORA_KLIPY_API_KEY)) {
-            throw "Missing MIMORA_KLIPY_API_KEY in the release GitHub environment secrets."
+            throw "Missing MIMORA_KLIPY_API_KEY repository Actions secret."
           }
 
       - name: Run Rust checks before bundling
