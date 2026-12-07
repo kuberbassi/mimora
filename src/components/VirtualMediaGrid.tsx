@@ -118,6 +118,10 @@ export function VirtualMediaGrid<T>({
     startRow,
     Math.min(maxRow, firstVisibleRow + visibleRowCount + overscanRows)
   );
+  const activeItemKey =
+    activeIndex !== undefined && items[activeIndex]
+      ? getKey(items[activeIndex], activeIndex)
+      : null;
 
   // Keep active keyboard selection scrolled cleanly into view even past virtualized window
   useEffect(() => {
@@ -131,7 +135,7 @@ export function VirtualMediaGrid<T>({
     } else if (rowBottom > scroller.scrollTop + scroller.clientHeight) {
       scroller.scrollTop = Math.max(0, rowBottom - scroller.clientHeight + 16);
     }
-  }, [activeIndex, cols, rowStride, cardHeight, items.length, scrollRef]);
+  }, [activeIndex, activeItemKey, cols, rowStride, cardHeight, scrollRef]);
 
   useEffect(() => {
     if (!hasMore || totalRows === 0) {
