@@ -2,6 +2,7 @@ use crate::db::{rebuild_fts_all, AppSettings, Database};
 use chrono::Utc;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -313,10 +314,6 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
 
         for g in &mut parsed.gifs {
-            if Path::new(&g.local_path).is_file() {
-                continue;
-            }
-
             let rel = g.archived_rel_path.as_deref().ok_or_else(|| {
                 format!("Backup is missing media for {}", g.filename)
             })?;
@@ -329,8 +326,15 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                 .unwrap_or(&g.filename)
                 .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
                 .replace("..", "_");
-            let id_prefix = &g.id[..8.min(g.id.len())];
-            let dest = restored_dir.join(format!("{}_{}", id_prefix, clean_name));
+            let safe_id: String = g
+                .id
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if safe_id.is_empty() {
+                return Err("Backup contains a media item with an invalid ID".to_string());
+            }
+            let dest = restored_dir.join(format!("{}_{}", safe_id, clean_name));
             let mut out_f = File::create(&dest).map_err(|e| e.to_string())?;
             let copied = std::io::copy(&mut entry, &mut out_f).map_err(|e| e.to_string())?;
             if copied != g.file_size.max(0) as u64 {
@@ -340,6 +344,25 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                 ));
             }
             out_f.flush().map_err(|e| e.to_string())?;
+            let mut restored_file = File::open(&dest).map_err(|e| e.to_string())?;
+            let mut hasher = Sha256::new();
+            let mut buffer = [0_u8; 64 * 1024];
+            loop {
+                let read = restored_file
+                    .read(&mut buffer)
+                    .map_err(|e| e.to_string())?;
+                if read == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..read]);
+            }
+            let restored_hash = hex::encode(hasher.finalize());
+            if restored_hash != g.content_hash {
+                return Err(format!(
+                    "Backup media checksum does not match the manifest for {}",
+                    g.filename
+                ));
+            }
             g.local_path = dest.to_string_lossy().to_string();
         }
         parsed
@@ -543,6 +566,7 @@ mod tests {
         let zip_path = tmp.join("backup.zip");
         let bundled = export_zip_backup(&db, &zip_path).unwrap();
         assert_eq!(bundled, 2);
+        fs::write(&other_gif, b"modified_live_file").unwrap();
 
         factory_reset(&db).unwrap();
         assert_eq!(db.total_count().unwrap(), 0);
