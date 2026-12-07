@@ -92,13 +92,15 @@ MIMORA_KLIPY_API_KEY="your_klipy_production_key" npm run tauri build
 
 ## Official Website (`site/`)
 
-The static product showcase (`mimora.kuberbassi.com`) lives under `site/`:
+The responsive product website (`mimora.kuberbassi.com`) lives under `site/`. It includes the interactive product preview, Windows download links, and search and social metadata.
 
 ```bash
 cd site
 npm install
 npm run build
 ```
+
+GitHub Actions builds and deploys the site to GitHub Pages whenever files under `site/` are pushed to `main`. You can also run the **Deploy Website** workflow manually from the Actions tab. The workflow is defined in [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
 
 <br />
 
@@ -111,3 +113,4 @@ npm run build
     </picture>
   </a>
 </div>
+
