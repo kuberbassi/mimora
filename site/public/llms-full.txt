@@ -9,6 +9,10 @@ Platform: Windows 11 (x64 NSIS Setup EXE & MSI)
 
 Mimora is a local-first desktop reaction library and global Quick Picker for Windows 11 built with Tauri 2, Rust, React 19, TypeScript, Tailwind CSS v4, Motion, and SQLite (WAL + FTS5). Designed around a frosted Liquid Glass interface, it replaces slow browser bookmark folders and scattered local downloads with sub-millisecond search, one-key mood triage, smart target-aware pasting, and optional KLIPY GIF discovery.
 
+## Official Website
+
+The responsive product website at https://mimora.kuberbassi.com is built from `site/` with React, Vite, and Tailwind CSS. It includes an interactive product preview, current Windows release links, search and social metadata, structured product information, and a sitemap. GitHub Actions builds and deploys it to GitHub Pages on pushes to `main` that change files under `site/`; the `Deploy Website` workflow can also be started manually.
+
 ## Core Features
 
 1. Global Quick Picker (`Ctrl + Shift + G`)
@@ -47,3 +51,4 @@ Mimora is a local-first desktop reaction library and global Quick Picker for Win
 - Email: me@kuberbassi.com
 - GitHub: https://github.com/kuberbassi
 - Flagship Desktop Tool: Mimora (https://mimora.kuberbassi.com)
+
