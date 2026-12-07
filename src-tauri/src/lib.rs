@@ -52,6 +52,7 @@ pub struct AppState {
     pub tray_startup_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pub tray_auto_update_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pub tray_check_update_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    pub tray_sync_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     pub http: reqwest::Client,
 }
 
@@ -152,6 +153,35 @@ pub(crate) fn update_tray_check_status(app: &AppHandle, label: &str, enabled: bo
                 let label_s = label.to_string();
                 tauri::async_runtime::spawn_blocking(move || {
                     let _ = item_c.set_text(label_s);
+                    let _ = item_c.set_enabled(enabled);
+                });
+            }
+        }
+    }
+}
+
+fn format_tray_sync_label(status: &gdrive::GoogleDriveStatus) -> (String, bool) {
+    if !status.connected {
+        return ("Sync to Drive (Not connected)".to_string(), false);
+    }
+    if let Some(ts) = status.last_sync_at.as_deref() {
+        let formatted = chrono::DateTime::parse_from_rfc3339(ts)
+            .map(|dt| dt.with_timezone(&chrono::Local).format("%d %b, %H:%M").to_string())
+            .unwrap_or_else(|_| ts.to_string());
+        return (format!("Sync to Drive (Last: {formatted})"), true);
+    }
+    ("Sync to Drive (Never synced)".to_string(), true)
+}
+
+pub(crate) fn update_tray_sync_status(app: &AppHandle) {
+    if let Some(st) = app.try_state::<AppState>() {
+        let status = gdrive::get_status(&st.app_data_dir);
+        let (label, enabled) = format_tray_sync_label(&status);
+        if let Ok(guard) = st.tray_sync_item.lock() {
+            if let Some(item) = guard.as_ref() {
+                let item_c = item.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = item_c.set_text(label);
                     let _ = item_c.set_enabled(enabled);
                 });
             }
@@ -986,6 +1016,15 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let gdrive_status = gdrive::get_status(&data_dir);
+            let (sync_label, sync_enabled) = format_tray_sync_label(&gdrive_status);
+            let sync_item = MenuItem::with_id(
+                app,
+                "sync_drive_now",
+                sync_label,
+                sync_enabled,
+                None::<&str>,
+            )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let version_item = MenuItem::with_id(
                 app,
@@ -1007,6 +1046,7 @@ pub fn run() {
                     &startup_item,
                     &auto_update_item,
                     &check_update_item,
+                    &sync_item,
                     &sep2,
                     &version_item,
                     &github_item,
@@ -1020,6 +1060,7 @@ pub fn run() {
             let startup_menu_handle = Some(startup_item.clone());
             let auto_update_menu_handle = Some(auto_update_item.clone());
             let check_update_menu_handle = Some(check_update_item.clone());
+            let sync_menu_handle = Some(sync_item.clone());
             if let Some(icon) = app.default_window_icon().cloned() {
                 let _ = TrayIconBuilder::with_id(TRAY_ID)
                     .icon(icon)
@@ -1144,6 +1185,29 @@ pub fn run() {
                                 run_update_cycle(app_c, None, true).await;
                             });
                         }
+                        "sync_drive_now" => {
+                            let app_c = app.clone();
+                            if let Some(st) = app_c.try_state::<AppState>() {
+                                if let Ok(guard) = st.tray_sync_item.lock() {
+                                    if let Some(item) = guard.as_ref() {
+                                        let item_c = item.clone();
+                                        tauri::async_runtime::spawn_blocking(move || {
+                                            let _ = item_c.set_text("Syncing to Drive...");
+                                            let _ = item_c.set_enabled(false);
+                                        });
+                                    }
+                                }
+                            }
+                            tauri::async_runtime::spawn(async move {
+                                if let Some(st) = app_c.try_state::<AppState>() {
+                                    let _ = backup::write_auto_backup(&st.db, &st.app_data_dir);
+                                    if let Err(err) = gdrive::sync_to_drive(&st.db, &st.app_data_dir, &st.http, false).await {
+                                        logger::warn(&format!("Tray Drive sync failed: {err}"));
+                                    }
+                                }
+                                update_tray_sync_status(&app_c);
+                            });
+                        }
                         "open_github" => {
                             let _ = updater::open_external_url(updater::REPO_URL);
                         }
@@ -1186,6 +1250,7 @@ pub fn run() {
                 tray_startup_item: Mutex::new(startup_menu_handle),
                 tray_auto_update_item: Mutex::new(auto_update_menu_handle),
                 tray_check_update_item: Mutex::new(check_update_menu_handle),
+                tray_sync_item: Mutex::new(sync_menu_handle),
                 http,
             });
 
