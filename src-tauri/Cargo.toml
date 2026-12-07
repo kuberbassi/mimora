@@ -1,6 +1,6 @@
 [package]
 name = "mimora"
-version = "0.1.10"
+version = "1.0.0"
 description = "Mimora - Local-first universal GIF and reaction library"
 authors = ["Kuber Bassi"]
 edition = "2021"
