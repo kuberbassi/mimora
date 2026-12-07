@@ -4,8 +4,8 @@ import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
 const COPYRIGHT_START_YEAR = 2026;
 
 function getAutoCopyrightRange(currentYear = new Date().getFullYear()): string {
-  const endYear = Math.max(COPYRIGHT_START_YEAR + 1, currentYear + 1);
-  return `${COPYRIGHT_START_YEAR}-${String(endYear).slice(-2)}`;
+  if (currentYear <= COPYRIGHT_START_YEAR) return String(COPYRIGHT_START_YEAR);
+  return `${COPYRIGHT_START_YEAR}-${String(currentYear).slice(-2)}`;
 }
 
 export function Footer() {
@@ -37,7 +37,7 @@ export function Footer() {
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-5 py-7 sm:flex-row">
         <div className="flex items-center gap-2 text-xs text-white/55">
           <Copyright size={15} weight="regular" className="text-white/50 shrink-0" />
-          <span aria-label={`Copyright ${COPYRIGHT_START_YEAR} through 20${years.slice(-2)}`}>
+          <span aria-label={`Copyright ${years.replace("-", " through 20")}`}>
             {years}
           </span>
           <a
