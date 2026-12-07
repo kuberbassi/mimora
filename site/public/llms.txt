@@ -4,6 +4,8 @@
 
 Mimora keeps your local GIFs, MP4 loops, WebP reactions, collections, and favorites offline in SQLite with instant hotkey access from anywhere via `Ctrl + Shift + G`.
 
+The official website is a responsive product page with an interactive preview and current Windows release links. GitHub Actions builds and publishes it to GitHub Pages when files under `site/` are pushed to `main`.
+
 ## Links
 
 - Website: https://mimora.kuberbassi.com
@@ -27,3 +29,4 @@ Mimora keeps your local GIFs, MP4 loops, WebP reactions, collections, and favori
 - Website: https://kuberbassi.com
 - Contact: me@kuberbassi.com
 - GitHub: https://github.com/kuberbassi
+
