@@ -145,7 +145,7 @@ export default function App() {
 
             <nav className="hidden md:flex items-center gap-1 text-xs font-medium text-white/65">
               {[
-                { id: "showcase", label: "Mockups" },
+                { id: "showcase", label: "Preview" },
                 { id: "engine", label: "Engine" },
                 { id: "controls", label: "Controls" },
               ].map((link) => (
@@ -192,7 +192,7 @@ export default function App() {
             >
               <Windows11Icon size={12} className="text-violet-300" />
               <span>Windows 11</span>
-              <span className="text-white/30">·</span>
+              <span className="text-white/30">Â·</span>
               <span>v{release.version}</span>
             </motion.div>
 
@@ -200,7 +200,7 @@ export default function App() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-              className="mx-auto mt-6 max-w-4xl text-5xl font-bold tracking-[-0.045em] leading-[0.96] text-white sm:text-7xl lg:text-[5.5rem]"
+              className="mx-auto mt-6 max-w-4xl text-4xl font-bold tracking-[-0.045em] leading-[0.98] text-white sm:text-7xl sm:leading-[0.96] lg:text-[5.5rem]"
             >
               All your GIFs.
               <br />
@@ -227,12 +227,12 @@ export default function App() {
             >
               <a
                 href={release.setupUrl}
-                className="group inline-flex items-center gap-2.5 rounded-full liquid-pill-active px-6 py-3 text-sm font-semibold text-white"
+                className="group inline-flex flex-wrap items-center justify-center gap-2.5 rounded-full liquid-pill-active px-4 py-3 text-sm font-semibold text-white sm:flex-nowrap sm:px-6"
               >
                 <Windows11Icon size={16} className="shrink-0" />
                 <span>Download for Windows 11</span>
                 <span className="rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-medium text-violet-100">
-                  v{release.version} · {release.setupSizeLabel}
+                  v{release.version}<span className="hidden sm:inline"> Â· {release.setupSizeLabel}</span>
                 </span>
               </a>
 
@@ -260,9 +260,9 @@ export default function App() {
                 </kbd>
                 Quick Picker
               </span>
-              <span>·</span>
+              <span>Â·</span>
               <span>SQLite Local Vault</span>
-              <span>·</span>
+              <span>Â·</span>
               <span>Zero-WebView Autostart</span>
             </motion.div>
           </section>
@@ -285,7 +285,7 @@ export default function App() {
                 transition={{ duration: 0.45 }}
                 className="liquid-surface rounded-3xl p-6 space-y-5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">App-Aware Paste</span>
                   <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[10px] text-violet-200">
                     Auto Target Detection
@@ -300,10 +300,10 @@ export default function App() {
                   ].map((row) => (
                     <div
                       key={row.app}
-                      className="flex items-center justify-between gap-3 rounded-2xl liquid-card px-4 py-2.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl liquid-card px-4 py-2.5 text-xs"
                     >
                       <span className="font-medium text-white/90">{row.app}</span>
-                      <ArrowRight size={13} className="text-violet-300/70 shrink-0" />
+                      <ArrowRight size={13} className="hidden shrink-0 text-violet-300/70 sm:block" />
                       <div className="flex items-center gap-2">
                         <span className="text-white/65">{row.format}</span>
                         <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-violet-200">
@@ -323,7 +323,7 @@ export default function App() {
                 transition={{ duration: 0.45, delay: 0.06 }}
                 className="liquid-surface rounded-3xl p-6 space-y-5"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-semibold text-white">15 Instant Moods</span>
                   <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[10px] text-violet-200">
                     Offline Tokenizer
@@ -458,3 +458,4 @@ export default function App() {
     </MotionConfig>
   );
 }
+
