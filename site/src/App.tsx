@@ -192,7 +192,7 @@ export default function App() {
             >
               <Windows11Icon size={12} className="text-violet-300" />
               <span>Windows 11</span>
-              <span className="text-white/30">Â·</span>
+              <span aria-hidden="true" className="text-white/30">|</span>
               <span>v{release.version}</span>
             </motion.div>
 
@@ -232,7 +232,7 @@ export default function App() {
                 <Windows11Icon size={16} className="shrink-0" />
                 <span>Download for Windows 11</span>
                 <span className="rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-medium text-violet-100">
-                  v{release.version}<span className="hidden sm:inline"> Â· {release.setupSizeLabel}</span>
+                  v{release.version}<span className="hidden sm:inline"> | {release.setupSizeLabel}</span>
                 </span>
               </a>
 
@@ -260,9 +260,9 @@ export default function App() {
                 </kbd>
                 Quick Picker
               </span>
-              <span>Â·</span>
+              <span aria-hidden="true">|</span>
               <span>SQLite Local Vault</span>
-              <span>Â·</span>
+              <span aria-hidden="true">|</span>
               <span>Zero-WebView Autostart</span>
             </motion.div>
           </section>
