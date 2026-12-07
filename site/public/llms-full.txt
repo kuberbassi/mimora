@@ -35,7 +35,7 @@ The responsive product website at https://mimora.kuberbassi.com is built from `s
 
 5. KLIPY Production Discover Integration
    - Integrates KLIPY GIF API v1 (`api.klipy.com/api/v1`) with `Powered by KLIPY` branding, direct CDN previews, persistent anonymous `customer_id`, infinite scroll deduplication, and optimistic 0 ms Star-to-Favourites persistence.
-   - Public installers embed the production key at build time from the GitHub Actions `release` environment secret `MIMORA_KLIPY_API_KEY`; users do not configure a key in the app.
+   - Public installers embed the production key at build time from the repository Actions secret `MIMORA_KLIPY_API_KEY`; add it under repository Settings -> Secrets and variables -> Actions -> Repository secrets. Users do not configure a key in the app.
 
 6. Backup, Privacy & Auto-Updates
    - Portable `.zip` export and restore containing local media, favourite status, metadata, custom collections, and all app settings.
