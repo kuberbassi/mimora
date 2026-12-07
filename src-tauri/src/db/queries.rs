@@ -376,6 +376,7 @@ impl Database {
                 | "sarcasm"
                 | "serious"
                 | "tired"
+                | "relax"
                 | "dead"
                 | "sad"
                 | "reply"

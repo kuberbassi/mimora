@@ -11,6 +11,7 @@ export type VibeId =
   | "sarcasm"
   | "serious"
   | "tired"
+  | "relax"
   | "dead"
   | "sad"
   | "reply"
@@ -35,6 +36,7 @@ export const VIBES: VibeMeta[] = [
   { id: "sarcasm", label: "Shade", accentClass: "text-violet-300" },
   { id: "serious", label: "Serious", accentClass: "text-indigo-300" },
   { id: "tired", label: "Tired", accentClass: "text-slate-300" },
+  { id: "relax", label: "Relax", accentClass: "text-lime-300" },
   { id: "dead", label: "Dead", accentClass: "text-zinc-300" },
   { id: "sad", label: "Sad", accentClass: "text-sky-300" },
   { id: "reply", label: "Reply", accentClass: "text-teal-300" },

@@ -90,6 +90,13 @@ pub(crate) fn trim_working_set() {
     webview_opt::trim_process_tree();
 }
 
+pub(crate) fn schedule_post_destroy_trim() {
+    tauri::async_runtime::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        trim_working_set();
+    });
+}
+
 pub(crate) fn exit_app_cleanly(app: &AppHandle) {
     ALLOW_EXIT.store(true, Ordering::Relaxed);
     if let Some(st) = app.try_state::<AppState>() {
@@ -1125,7 +1132,10 @@ pub fn run() {
                 });
             }
 
-            backup_notify.notify_one();
+            let is_autostart = startup::has_autostart_arg(std::env::args());
+            if !is_autostart {
+                backup_notify.notify_one();
+            }
             app.manage(AppState {
                 db,
                 app_data_dir: data_dir,
@@ -1140,15 +1150,10 @@ pub fn run() {
                 http,
             });
 
-            if let Some(main_win) = app.get_webview_window("main") {
-                if startup::has_autostart_arg(std::env::args()) {
-                    let _ = main_win.hide();
-                    webview_opt::suspend_for_idle(&main_win);
-                    trim_working_set();
-                } else {
-                    let _ = main_win.show();
-                    let _ = main_win.set_focus();
-                }
+            if !is_autostart {
+                open_main_window(app.handle());
+            } else {
+                trim_working_set();
             }
             Ok(())
         })
@@ -1158,6 +1163,7 @@ pub fn run() {
                     PICKER_READY.store(false, Ordering::SeqCst);
                     PICKER_SPAWNING.store(false, Ordering::SeqCst);
                     PICKER_SHOULD_SHOW.store(false, Ordering::SeqCst);
+                    schedule_post_destroy_trim();
                 }
                 return;
             }
@@ -1166,6 +1172,7 @@ pub fn run() {
                     WindowEvent::Destroyed => {
                         MAIN_MINIMIZED.store(false, Ordering::Relaxed);
                         MAIN_SPAWNING.store(false, Ordering::SeqCst);
+                        schedule_post_destroy_trim();
                     }
                     WindowEvent::CloseRequested { .. } => {
                         MAIN_MINIMIZED.store(false, Ordering::Relaxed);

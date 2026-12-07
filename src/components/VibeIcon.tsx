@@ -1,5 +1,6 @@
 import {
   CloudRain,
+  Coffee,
   Confetti,
   Crosshair,
   Eye,
@@ -46,6 +47,8 @@ export function VibeIcon({
       return <Crosshair size={size} weight={weight} />;
     case "tired":
       return <MoonStars size={size} weight={weight} />;
+    case "relax":
+      return <Coffee size={size} weight={weight} />;
     case "dead":
       return <Skull size={size} weight={weight} />;
     case "sad":

@@ -84,6 +84,19 @@ const VIBE_RULES: &[VibeRule] = &[
         ],
     },
     VibeRule {
+        id: "relax",
+        primary_words: &[
+            "relax", "relaxing", "relaxed", "chill", "chilling", "chillin", "chillguy", "calm",
+            "calmly", "peaceful", "serene", "cozy", "comfy", "coziness", "lofi", "meditate",
+            "meditating", "meditation", "hammock", "resting", "unwinding", "daydreaming",
+            "sunbathing",
+        ],
+        words: &[
+            "tea", "afternoontea", "sip", "sips", "sipping", "sofa", "couch", "camp", "camping",
+            "breeze", "sunlight", "sunset", "warmth", "yuru",
+        ],
+    },
+    VibeRule {
         id: "rage",
         primary_words: &[
             "rage", "angry", "mad", "furious", "fury", "pissed", "fuming", "yell", "yelling",
@@ -143,7 +156,7 @@ const VIBE_RULES: &[VibeRule] = &[
         primary_words: &[
             "serious", "stare", "staring", "glare", "gaze", "intense", "focused", "cold",
             "brooding", "menacing", "dramatic", "solemn", "determined", "deadpan", "stoic",
-            "pondering", "calm", "sigma", "seriousness",
+            "pondering", "sigma", "seriousness",
         ],
         words: &[
             "silhouette", "shadow", "thinking", "monochrome", "smoking", "chrollo", "madara",
@@ -174,8 +187,8 @@ const VIBE_RULES: &[VibeRule] = &[
             "darling", "kawaii", "petting",
         ],
         words: &[
-            "cute", "kitten", "kittens", "meow", "puppy", "cub", "sweet", "care", "comfy",
-            "cozy", "thank", "thanks", "ty", "pretty", "anya", "forger", "pochita", "yummy",
+            "cute", "kitten", "kittens", "meow", "puppy", "cub", "sweet", "care",
+            "thank", "thanks", "ty", "pretty", "anya", "forger", "pochita", "yummy",
             "bubu", "dudu", "plush", "plushie", "smile", "smiling",
         ],
     },
@@ -236,8 +249,8 @@ const VIBE_RULES: &[VibeRule] = &[
             "wake", "coffee", "chai", "eat", "eating", "cooking", "food", "hungry", "gaming",
             "gamer", "game", "keyboard", "laptop", "computer", "work", "working", "office",
             "study", "driving", "walking", "gym", "workout", "shower", "phone", "scrolling",
-            "waiting", "chilling", "relax", "listening", "headphones", "busy", "pizza", "apple",
-            "tea", "snacks", "nachos", "snack", "desk", "exam", "couch", "sofa", "reading",
+            "waiting", "listening", "headphones", "busy", "pizza", "apple",
+            "snacks", "nachos", "snack", "desk", "exam", "reading",
         ],
     },
 ];
@@ -766,5 +779,18 @@ mod tests {
         assert_eq!(classify_and_tag("die-marr-jau.mp4", &[]).primary_vibe, "dead");
         assert_eq!(classify_and_tag("ryuk-death-note-laughing-dark.webp", &[]).primary_vibe, "laugh");
         assert_eq!(classify_and_tag("ryuk-death-note-eating-apple.webp", &[]).primary_vibe, "me_irl");
+    }
+
+    #[test]
+    fn relax_mood_classifies_chill_tea_and_cozy_without_breaking_other_vibes() {
+        assert_eq!(classify_and_tag("chill-guy-my-new-character.mp4", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("afternoon-tea.webm", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("umaru-chan-chilling-with-her-phone.webp", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("anime-hands-holding-strawberry-tea-cup.webp", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("anime-girl-brown-hair-sunlight-calm.webp", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("white-hair-anime-maid-leaning-sofa.webp", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("nadeshiko-kagamihara-yuru-camp-smile.webp", &[]).primary_vibe, "relax");
+        assert_eq!(classify_and_tag("umaru-chan-sleeping-bed-cozy.webp", &[]).primary_vibe, "tired");
+        assert_eq!(classify_and_tag("maomao-apothecary-diaries-collapsed-tea.webp", &[]).primary_vibe, "tired");
     }
 }

@@ -43,6 +43,7 @@ export function VirtualMediaGrid<T>({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const onEndReachedRef = useRef(onEndReached);
   onEndReachedRef.current = onEndReached;
+  const lastEndTriggerLenRef = useRef<number>(-1);
 
   const [metrics, setMetrics] = useState({
     width: variant === "picker" ? 640 : 880,
@@ -73,13 +74,14 @@ export function VirtualMediaGrid<T>({
     const ro = new ResizeObserver(() => {
       const nextWidth = content.clientWidth;
       const nextHeight = scroller.clientHeight;
+      if (nextWidth <= 0 || nextHeight <= 0) return;
       setMetrics((prev) =>
         prev.width === nextWidth && prev.viewportHeight === nextHeight
           ? prev
           : {
               ...prev,
-              width: nextWidth || prev.width,
-              viewportHeight: nextHeight || prev.viewportHeight,
+              width: nextWidth,
+              viewportHeight: nextHeight,
             }
       );
     });
@@ -132,8 +134,12 @@ export function VirtualMediaGrid<T>({
   }, [activeIndex, cols, rowStride, cardHeight, items.length, scrollRef]);
 
   useEffect(() => {
-    if (!hasMore || totalRows === 0) return;
-    if (endRow >= totalRows - 4) {
+    if (!hasMore || totalRows === 0) {
+      if (items.length === 0) lastEndTriggerLenRef.current = -1;
+      return;
+    }
+    if (endRow >= totalRows - 4 && lastEndTriggerLenRef.current !== items.length) {
+      lastEndTriggerLenRef.current = items.length;
       onEndReachedRef.current?.();
     }
   }, [endRow, totalRows, hasMore, items.length]);
@@ -156,7 +162,7 @@ export function VirtualMediaGrid<T>({
       }
     >
       <div ref={contentRef} style={{ overflowAnchor: "none" }} className="w-full pb-4">
-        {topSpacer > 0 && <div style={{ height: topSpacer }} aria-hidden="true" />}
+        <div style={{ height: topSpacer }} aria-hidden="true" />
         <div
           className="grid"
           style={{
@@ -173,7 +179,7 @@ export function VirtualMediaGrid<T>({
             );
           })}
         </div>
-        {bottomSpacer > 0 && <div style={{ height: bottomSpacer }} aria-hidden="true" />}
+        <div style={{ height: bottomSpacer }} aria-hidden="true" />
         {footer}
       </div>
     </div>

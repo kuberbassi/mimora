@@ -24,6 +24,7 @@ export function DiscoverView({
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const committedQueryRef = useRef(query);
   const copiedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -42,11 +43,16 @@ export function DiscoverView({
     onSyncComplete,
   });
 
-  const handleQueryChange = (next: string) => {
-    setQuery(next);
+  useEffect(() => {
+    if (committedQueryRef.current === klipy.debouncedQuery) return;
+    committedQueryRef.current = klipy.debouncedQuery;
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
+  }, [klipy.debouncedQuery]);
+
+  const handleQueryChange = (next: string) => {
+    setQuery(next);
   };
 
   const handleUseDirect = async (item: ExternalGifResult) => {
@@ -104,7 +110,7 @@ export function DiscoverView({
         </div>
       </div>
 
-      {klipy.error && (
+      {klipy.error && klipy.results.length === 0 && (
         <div className="liquid-surface flex items-center justify-between rounded-2xl p-4 text-sm text-amber-200 border border-amber-400/20 shrink-0">
           <div className="flex items-center gap-2.5">
             <Globe size={18} weight="duotone" className="shrink-0 text-amber-300" />
@@ -120,7 +126,7 @@ export function DiscoverView({
         </div>
       )}
 
-      {klipy.loading ? (
+      {klipy.loading && klipy.results.length === 0 ? (
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 content-start">
           {Array.from({ length: 15 }).map((_, i) => (
             <div key={i} className="aspect-[4/3] animate-pulse rounded-2xl bg-white/5" />
@@ -198,6 +204,10 @@ export function DiscoverView({
             klipy.loadingMore ? (
               <div className="flex h-10 items-center justify-center">
                 <span className="text-[11px] font-medium text-white/45">Loading more...</span>
+              </div>
+            ) : klipy.error && klipy.results.length > 0 ? (
+              <div className="flex h-10 items-center justify-center">
+                <span className="text-[11px] font-medium text-amber-300/80">{klipy.error}</span>
               </div>
             ) : undefined
           }
