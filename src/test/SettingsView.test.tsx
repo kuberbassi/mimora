@@ -8,7 +8,6 @@ const BASE_SETTINGS: AppSettings = {
   autoPaste: true,
   closeToTray: true,
   pasteMode: "smart",
-  klipyApiKey: "",
   alwaysAnimateGrid: true,
   autoUpdateCheck: true,
   launchAtStartup: false,
@@ -46,15 +45,12 @@ describe("SettingsView Updates & GitHub", () => {
         ffmpegStatus={{ installed: false, path: null, source: null }}
         installingFfmpeg={false}
         ffmpegProgress={null}
-        testingKey={false}
         updateInfo={availableUpdate}
         checkingUpdate={false}
         installingUpdate={false}
         updateProgress={null}
         updateError={null}
-        onChangeDraft={vi.fn()}
         onSaveSettings={onSaveSettings}
-        onTestKlipyKey={vi.fn()}
         onExportBackup={vi.fn()}
         onRestoreBackup={vi.fn()}
         onRequestFactoryReset={vi.fn()}
@@ -68,6 +64,7 @@ describe("SettingsView Updates & GitHub", () => {
 
     expect(screen.getByText("v0.1.0")).toBeInTheDocument();
     expect(screen.getByText("Release v0.2.0 available")).toBeInTheDocument();
+    expect(screen.queryByText("KLIPY API")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByText("GitHub"));
     expect(onOpenGitHub).toHaveBeenCalledTimes(1);

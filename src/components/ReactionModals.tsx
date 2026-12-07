@@ -348,7 +348,7 @@ export function FactoryResetModal({
         <h3 className="text-sm font-semibold text-white">Confirm Factory Reset</h3>
       </div>
       <p className="text-xs leading-relaxed text-white/65">
-        This clears all Mimora database records, collections, tags, cached thumbnails, and your saved KLIPY API key. Export a ZIP backup first if you want to restore everything later.
+        This clears all Mimora database records, collections, tags, and cached thumbnails. Export a ZIP backup first if you want to restore everything later.
       </p>
       <div className="flex justify-end gap-2 pt-1">
         <button

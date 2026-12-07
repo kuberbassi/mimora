@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Copyright, EnvelopeSimple, GithubLogo } from "@phosphor-icons/react";
+import { Copyright, GithubLogo } from "@phosphor-icons/react";
 
 function getAutoCopyrightRange(): string {
   const startYear = 2026;
-  const endYear = Math.max(startYear + 1, new Date().getFullYear() + 1);
+  const endYear = new Date().getFullYear() + 1;
   return `${startYear}-${String(endYear).slice(-2)}`;
 }
 
@@ -12,16 +12,23 @@ export function Footer() {
 
   useEffect(() => {
     let timeoutId = 0;
+    const refreshYears = () => setYears(getAutoCopyrightRange());
     const scheduleYearUpdate = () => {
       const nextYear = new Date(new Date().getFullYear() + 1, 0, 1);
       timeoutId = window.setTimeout(() => {
-        setYears(getAutoCopyrightRange());
+        refreshYears();
         scheduleYearUpdate();
       }, Math.max(1, nextYear.getTime() - Date.now() + 50));
     };
 
+    window.addEventListener("focus", refreshYears);
+    document.addEventListener("visibilitychange", refreshYears);
     scheduleYearUpdate();
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("focus", refreshYears);
+      document.removeEventListener("visibilitychange", refreshYears);
+    };
   }, []);
 
   return (
@@ -50,16 +57,8 @@ export function Footer() {
           >
             <GithubLogo size={17} weight="duotone" />
           </a>
-          <a
-            href="mailto:me@kuberbassi.com"
-            aria-label="Email Kuber Bassi"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white"
-          >
-            <EnvelopeSimple size={17} weight="duotone" />
-          </a>
         </div>
       </div>
     </footer>
   );
 }
-

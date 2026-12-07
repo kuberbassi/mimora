@@ -311,7 +311,7 @@ export function ProductMockups() {
     <div className="space-y-5">
       {/* Interactive Mode Switcher */}
       <div className="mx-auto w-full max-w-sm sm:w-fit">
-        <div className="grid w-full grid-cols-2 gap-1 rounded-3xl p-1 liquid-bar sm:inline-flex sm:w-auto sm:grid-cols-none sm:rounded-full">
+        <div className="grid w-full grid-cols-4 gap-0.5 rounded-3xl p-1 liquid-bar sm:inline-flex sm:w-auto sm:grid-cols-none sm:gap-1 sm:rounded-full">
           {tabs.map((t) => {
             const active = tab === t.id;
             const TabIcon = t.Icon;
@@ -323,7 +323,7 @@ export function ProductMockups() {
                   setTab(t.id);
                   setPopoverOpen(false);
                 }}
-                className={`relative flex w-full items-center justify-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium transition-colors sm:w-auto sm:px-4 sm:py-1.5 ${
+                className={`relative flex min-w-0 w-full items-center justify-center gap-1 rounded-full px-1 py-2 text-[10px] font-medium transition-colors sm:w-auto sm:gap-1.5 sm:px-4 sm:py-1.5 sm:text-xs ${
                   active ? "text-white" : "text-white/60 hover:text-white"
                 }`}
               >
@@ -334,9 +334,10 @@ export function ProductMockups() {
                     className="absolute inset-0 rounded-full liquid-pill-active"
                   />
                 )}
-                <span className="relative z-10 flex items-center gap-1.5">
-                  <TabIcon size={14} weight="duotone" />
-                  {t.label}
+                <span className="relative z-10 inline-flex min-w-0 items-center gap-1 whitespace-nowrap sm:gap-1.5">
+                  <TabIcon size={13} weight="duotone" className="shrink-0 sm:hidden" />
+                  <TabIcon size={14} weight="duotone" className="hidden shrink-0 sm:block" />
+                  <span>{t.label}</span>
                 </span>
               </button>
             );
@@ -840,7 +841,9 @@ export function ProductMockups() {
               <div className="flex items-center gap-2.5">
                 <span className="text-[11px] text-white/45">Click to copy · Star to save</span>
                 <span className="inline-flex items-center rounded-full liquid-bar px-3 py-1">
-                  <img src={poweredByKlipy} alt="Powered by KLIPY" className="h-3.5 w-auto" />
+                  <a href="https://klipy.com" target="_blank" rel="noopener noreferrer" aria-label="Powered by KLIPY, visit KLIPY" className="inline-flex items-center">
+                    <img src={poweredByKlipy} alt="Powered by KLIPY" className="h-3.5 w-auto" />
+                  </a>
                 </span>
               </div>
             </div>
@@ -901,4 +904,3 @@ export function ProductMockups() {
     </div>
   );
 }
-

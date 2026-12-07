@@ -35,20 +35,9 @@ The responsive product website at https://mimora.kuberbassi.com is built from `s
 
 5. KLIPY Production Discover Integration
    - Integrates KLIPY GIF API v1 (`api.klipy.com/api/v1`) with `Powered by KLIPY` branding, direct CDN previews, persistent anonymous `customer_id`, infinite scroll deduplication, and optimistic 0 ms Star-to-Favourites persistence.
-   - Public installers bundle an approved production key via CI build environment (`MIMORA_KLIPY_API_KEY`), with optional custom user key override stored encrypted via Windows DPAPI.
+   - Public installers embed the production key at build time from the GitHub Actions `release` environment secret `MIMORA_KLIPY_API_KEY`; users do not configure a key in the app.
 
 6. Backup, Privacy & Auto-Updates
-   - Portable `.zip` export and restore containing metadata, custom collections, settings, encrypted/preserved API keys, and local media files.
+   - Portable `.zip` export and restore containing local media, favourite status, metadata, custom collections, and all app settings.
    - Optional automatic background updater checking GitHub Releases with SHA-256 verification and silent/passive upgrade launching.
-
-## About the Creator: Kuber Bassi
-
-- Full Name: Kuber Bassi
-- Profession: Independent Software Engineer & Digital Product Creator
-- Creative Background: Musician and guitarist sharing original releases, guitar covers, and live performances alongside engineering work focused on fast, simple, useful desktop and web software.
-- Location: New Delhi, India
-- Personal Website: https://kuberbassi.com
-- Email: me@kuberbassi.com
-- GitHub: https://github.com/kuberbassi
-- Flagship Desktop Tool: Mimora (https://mimora.kuberbassi.com)
 

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
@@ -7,8 +6,6 @@ import {
   CloudArrowUp,
   Cpu,
   DownloadSimple,
-  Eye,
-  EyeSlash,
   FolderOpen,
   GithubLogo,
   ShieldCheck,
@@ -57,15 +54,12 @@ interface SettingsViewProps {
   ffmpegStatus: FfmpegStatus;
   installingFfmpeg: boolean;
   ffmpegProgress: FfmpegProgress | null;
-  testingKey: boolean;
   updateInfo: UpdateInfo | null;
   checkingUpdate: boolean;
   installingUpdate: boolean;
   updateProgress: UpdateProgress | null;
   updateError: string | null;
-  onChangeDraft: (next: AppSettings) => void;
   onSaveSettings: (override?: AppSettings, silent?: boolean) => void;
-  onTestKlipyKey: () => void;
   onExportBackup: () => void;
   onRestoreBackup: () => void;
   onRequestFactoryReset: () => void;
@@ -83,15 +77,12 @@ export function SettingsView({
   ffmpegStatus,
   installingFfmpeg,
   ffmpegProgress,
-  testingKey,
   updateInfo,
   checkingUpdate,
   installingUpdate,
   updateProgress,
   updateError,
-  onChangeDraft,
   onSaveSettings,
-  onTestKlipyKey,
   onExportBackup,
   onRestoreBackup,
   onRequestFactoryReset,
@@ -101,8 +92,6 @@ export function SettingsView({
   onOpenGitHub,
   onOpenLogs,
 }: SettingsViewProps) {
-  const [showApiKey, setShowApiKey] = useState(false);
-
   return (
     <div className="flex-1 overflow-y-auto p-1.5">
       <div className="max-w-2xl space-y-5 pb-6">
@@ -170,64 +159,6 @@ export function SettingsView({
           </div>
         </div>
 
-        {/* KLIPY API */}
-        <div className="liquid-surface rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold tracking-tight text-white">
-              KLIPY API
-            </h2>
-            <span className="text-[11px] text-white/45">Optional custom override · Included in backups</span>
-          </div>
-
-          <div>
-            <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
-              API Key (klipy.com)
-            </span>
-            <div className="flex items-center gap-2.5">
-              <div className="relative flex-1">
-                <input
-                  type={showApiKey ? "text" : "password"}
-                  value={settings.klipyApiKey}
-                  onChange={(e) =>
-                    onChangeDraft({ ...settings, klipyApiKey: e.target.value })
-                  }
-                  placeholder="Paste KLIPY key..."
-                  className="h-10 w-full rounded-xl liquid-pill pl-3.5 pr-10 text-xs text-white placeholder:text-white/35 focus:outline-none focus:ring-1 focus:ring-violet-400/50"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-white/50 hover:text-white"
-                >
-                  {showApiKey ? <EyeSlash size={15} /> : <Eye size={15} />}
-                </button>
-              </div>
-              <motion.button
-                type="button"
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={onTestKlipyKey}
-                disabled={testingKey}
-                className="h-10 rounded-xl liquid-pill px-4 text-xs font-medium text-violet-200 disabled:opacity-50"
-              >
-                {testingKey ? "Checking..." : "Verify"}
-              </motion.button>
-            </div>
-          </div>
-
-          <div className="pt-1">
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => onSaveSettings()}
-              className="rounded-full liquid-pill-active px-5 py-2 text-xs font-semibold text-white"
-            >
-              Save Settings
-            </motion.button>
-          </div>
-        </div>
-
         {/* Backup & Reset */}
         <div className="liquid-surface rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -249,7 +180,7 @@ export function SettingsView({
           </div>
 
           <p className="text-xs leading-relaxed text-white/55">
-            Local snapshots save automatically. Export a portable ZIP to restore your library, collections, and API key anytime.
+            Local snapshots save automatically. Export a portable ZIP to keep your media, favourites, collections, and settings together.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
