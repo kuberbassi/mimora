@@ -1,8 +1,8 @@
+use crate::klipy_cred;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::fs;
-use std::path::Path;
+use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -22,22 +22,6 @@ pub struct ExternalSearchResponse {
     pub has_more: bool,
 }
 
-const EMBEDDED_KLIPY_API_KEY: Option<&str> = option_env!("MIMORA_KLIPY_API_KEY");
-
-/// Resolves the runtime key first, then the release key embedded at compile time.
-fn resolve_klipy_api_key() -> Option<String> {
-    if let Ok(env_key) = std::env::var("MIMORA_KLIPY_API_KEY") {
-        let trimmed = env_key.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
-        }
-    }
-    EMBEDDED_KLIPY_API_KEY
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
-}
-
 pub async fn search_klipy(
     client: &reqwest::Client,
     query: &str,
@@ -45,14 +29,13 @@ pub async fn search_klipy(
     per_page: usize,
     customer_id: Option<&str>,
 ) -> Result<ExternalSearchResponse, String> {
-    let resolved_key = resolve_klipy_api_key()
+    let resolved_key = klipy_cred::resolve_klipy_api_key()
         .ok_or_else(|| "KLIPY Discover is unavailable in this build.".to_string())?;
-    let base = format!("https://api.klipy.com/api/v1/{resolved_key}");
     let trimmed_q = query.trim();
-    let url = if trimmed_q.is_empty() {
-        format!("{base}/gifs/trending")
+    let endpoint = if trimmed_q.is_empty() {
+        "gifs/trending"
     } else {
-        format!("{base}/gifs/search")
+        "gifs/search"
     };
 
     let page_str = page.max(1).to_string();
@@ -68,18 +51,30 @@ pub async fn search_klipy(
         params.push(("customer_id", cid));
     }
 
-    let res = client
-        .get(&url)
-        .query(&params)
-        .send()
-        .await
-        .map_err(|e| format!("KLIPY request failed: {e}"))?;
+    let send_res = {
+        let url = Zeroizing::new(format!(
+            "https://api.klipy.com/api/v1/{}/{endpoint}",
+            resolved_key.as_str()
+        ));
+        client.get(url.as_str()).query(&params).send().await
+    };
+
+    let res = send_res.map_err(|e| {
+        let clean = e.without_url().to_string();
+        format!(
+            "KLIPY request failed: {}",
+            klipy_cred::redact_klipy_secrets(&clean, Some(resolved_key.as_str()))
+        )
+    })?;
 
     if !res.status().is_success() {
         return Err(format!("KLIPY API returned HTTP {}", res.status()));
     }
 
-    let json: Value = res.json().await.map_err(|e| e.to_string())?;
+    let json: Value = res.json().await.map_err(|e| {
+        let clean = e.without_url().to_string();
+        klipy_cred::redact_klipy_secrets(&clean, Some(resolved_key.as_str()))
+    })?;
     let data = json["data"]["data"]
         .as_array()
         .or_else(|| json["data"].as_array())
@@ -150,51 +145,4 @@ pub async fn search_klipy(
         .unwrap_or(results.len() >= per_page);
 
     Ok(ExternalSearchResponse { has_more, results })
-}
-
-pub async fn download_to_temp(
-    client: &reqwest::Client,
-    url: &str,
-    title: &str,
-    temp_dir: &Path,
-) -> Result<std::path::PathBuf, String> {
-    fs::create_dir_all(temp_dir).map_err(|e| e.to_string())?;
-    let res = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("Download failed: {e}"))?;
-
-    if !res.status().is_success() {
-        return Err(format!("Download returned HTTP {}", res.status()));
-    }
-
-    let ext = if url.contains(".mp4") {
-        "mp4"
-    } else if url.contains(".webm") {
-        "webm"
-    } else if url.contains(".webp") {
-        "webp"
-    } else {
-        "gif"
-    };
-
-    let clean_slug: String = title
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let name = if clean_slug.is_empty() {
-        "discovered".to_string()
-    } else {
-        clean_slug.chars().take(48).collect()
-    };
-
-    let uniq = &uuid::Uuid::new_v4().simple().to_string()[..8];
-    let dest = temp_dir.join(format!("{name}-{uniq}.{ext}"));
-    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
-    fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
-    Ok(dest)
 }

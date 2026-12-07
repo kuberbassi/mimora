@@ -249,9 +249,17 @@ pub fn get_backup_info(db: &Database, app_data_dir: &Path) -> Result<BackupInfo,
     })
 }
 
+fn is_remote_bookmark(source_type: &str, local_path: &str) -> bool {
+    source_type == "provider" && local_path.trim().is_empty()
+}
+
 pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String> {
     let manifest = build_manifest(db, true)?;
-    if let Some(missing) = manifest.gifs.iter().find(|g| g.archived_rel_path.is_none()) {
+    if let Some(missing) = manifest
+        .gifs
+        .iter()
+        .find(|g| g.archived_rel_path.is_none() && !is_remote_bookmark(&g.source_type, &g.local_path))
+    {
         return Err(format!(
             "Cannot export a complete backup because a media file is missing: {}",
             missing.filename
@@ -314,6 +322,9 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
 
         for g in &mut parsed.gifs {
+            if g.archived_rel_path.is_none() && is_remote_bookmark(&g.source_type, &g.local_path) {
+                continue;
+            }
             let rel = g.archived_rel_path.as_deref().ok_or_else(|| {
                 format!("Backup is missing media for {}", g.filename)
             })?;
@@ -376,13 +387,14 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
 
     let mut gifs_restored = 0usize;
     for g in &manifest.gifs {
+        let restore_state = if is_remote_bookmark(&g.source_type, &g.local_path) { 3 } else { 0 };
         tx
             .execute(
                 "INSERT OR REPLACE INTO gifs (
                     id, title, filename, local_path, mime_type, file_size, content_hash, phash,
                     universe, primary_vibe, use_count, last_used_at, created_at, source_type,
                     source_provider, source_url, source_id, share_url, media_state
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 0)",
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
                 params![
                     g.id,
                     g.title,
@@ -402,6 +414,7 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
                     g.source_url,
                     g.source_id,
                     g.share_url,
+                    restore_state,
                 ],
             )
             .map_err(|e| e.to_string())?;

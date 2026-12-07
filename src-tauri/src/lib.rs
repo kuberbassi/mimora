@@ -3,6 +3,7 @@ mod clipboard_win;
 mod commands;
 mod db;
 mod ffmpeg;
+mod klipy_cred;
 mod logger;
 mod logic_engine;
 mod media;

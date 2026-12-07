@@ -3,7 +3,6 @@ use crate::db::{Database, GifItem, ImportSummary};
 use crate::media::TenorRef;
 use crate::providers::{ExternalGifResult, ExternalSearchResponse};
 use crate::{clipboard_win, dispatch_paste_to_target, ffmpeg, logger, media, providers, toggle_picker_window, AppState};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -210,8 +209,19 @@ pub async fn copy_and_use_gif(
         .unwrap_or_default();
     let is_picker = from_picker.unwrap_or(false);
     let mode = explicit_mode.as_deref().unwrap_or(settings.paste_mode.as_str());
+    let has_local_file = !item.local_path.trim().is_empty() && Path::new(&item.local_path).is_file();
+    let remote_bookmark = item.source_provider.as_deref() == Some("klipy") && !has_local_file;
 
-    let outcome = if (mode == "link" && item.share_url.is_some())
+    let outcome = if remote_bookmark {
+        let link = item
+            .share_url
+            .as_deref()
+            .or(item.source_url.as_deref())
+            .filter(|u| !u.trim().is_empty())
+            .ok_or_else(|| "KLIPY bookmark reference has no valid URL".to_string())?;
+        clipboard_win::copy_text(link)?;
+        "link".to_string()
+    } else if (mode == "link" && item.share_url.is_some())
         || (mode == "smart" && is_picker && target.is_discord() && item.share_url.is_some())
     {
         let link = item.share_url.clone().unwrap();
@@ -243,6 +253,9 @@ pub async fn copy_and_use_gif(
 #[tauri::command]
 pub async fn prepare_drag_file(state: State<'_, AppState>, gif_id: String) -> Result<String, String> {
     let item = state.db.get_gif(&gif_id)?;
+    if item.local_path.trim().is_empty() {
+        return Err("Remote KLIPY bookmarks share directly via URL without local file downloads.".into());
+    }
     ensure_gif_file(&state.db, &state.http, &state.app_data_dir, &item).await
 }
 
@@ -294,28 +307,13 @@ pub async fn star_klipy_gif(
     state: State<'_, AppState>,
     item: ExternalGifResult,
 ) -> Result<String, String> {
-    if let Some(existing_id) = state.db.find_id_by_source_url(&item.download_url)? {
-        state.db.set_favorite(&existing_id, true)?;
-        state.schedule_auto_backup();
-        let _ = app.emit("library-changed", ());
-        return Ok(existing_id);
-    }
-
-    let temp_dir = state.db.media_dir.join("_tmp");
-    let downloaded = providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir).await?;
-    let res = state.db.import_single_file_with_title(
-        &downloaded,
-        true,
-        Some("klipy"),
-        Some(&item.download_url),
-        Some(&item.download_url),
-        Some(&item.title),
+    let gif_id = state.db.save_klipy_bookmark(
+        &item.id,
+        &item.title,
+        &item.preview_url,
+        &item.download_url,
         &item.tags,
-    );
-    let _ = std::fs::remove_file(&downloaded);
-    let (gif_id, _) = res?;
-    state.db.set_favorite(&gif_id, true)?;
-    state.media_notify.notify_one();
+    )?;
     state.schedule_auto_backup();
     let _ = app.emit("library-changed", ());
     Ok(gif_id)
@@ -340,58 +338,12 @@ pub async fn use_klipy_gif(
         ForegroundTarget::default()
     };
 
-    let mode = settings.paste_mode.as_str();
-    let needs_file = (from_p && mode == "smart" && target.is_whatsapp_or_telegram())
-        || mode == "mp4"
-        || mode == "file";
-
-    let outcome = if !needs_file {
-        clipboard_win::copy_text(&item.download_url)?;
-        "link".to_string()
-    } else {
-        let temp_dir = state.db.media_dir.join("_tmp");
-        let url_hash = &hex::encode(Sha256::digest(item.download_url.as_bytes()))[..12];
-        let use_mp4 = mode == "mp4" || (mode == "smart" && target.is_whatsapp_or_telegram());
-        if use_mp4 {
-            let cached_mp4 = temp_dir.join(format!("klipy-{url_hash}.mp4"));
-            if cached_mp4.is_file() {
-                clipboard_win::copy_file(&cached_mp4.to_string_lossy())?;
-                "mp4".to_string()
-            } else {
-                let transient =
-                    providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir)
-                        .await?;
-                if let Some((ff, _)) = ffmpeg::resolve_ffmpeg(&state.app_data_dir) {
-                    let src_c = transient.clone();
-                    let dst_c = cached_mp4.clone();
-                    let conv = tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ff, &src_c, &dst_c))
-                        .await
-                        .map(|r| r.is_ok())
-                        .unwrap_or(false);
-                    if conv && cached_mp4.is_file() {
-                        let _ = std::fs::remove_file(&transient);
-                        clipboard_win::copy_file(&cached_mp4.to_string_lossy())?;
-                        "mp4".to_string()
-                    } else {
-                        clipboard_win::copy_file(&transient.to_string_lossy())?;
-                        "file".to_string()
-                    }
-                } else {
-                    clipboard_win::copy_file(&transient.to_string_lossy())?;
-                    "file".to_string()
-                }
-            }
-        } else {
-            let transient =
-                providers::download_to_temp(&state.http, &item.download_url, &item.title, &temp_dir)
-                    .await?;
-            clipboard_win::copy_file(&transient.to_string_lossy())?;
-            "file".to_string()
-        }
-    };
+    // Always use KLIPY's original CDN URL rather than downloading, caching, or transcoding
+    // KLIPY assets on disk.
+    clipboard_win::copy_text(&item.download_url)?;
 
     if from_p {
         dispatch_paste_to_target(&app, &target, settings.auto_paste);
     }
-    Ok(outcome)
+    Ok("link".to_string())
 }

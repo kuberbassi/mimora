@@ -57,7 +57,8 @@ export const MediaTile = memo(function MediaTile({
   const posterSrc = item.posterPath ? mediaUrl(item.posterPath) : null;
   const previewSrc = item.previewPath ? mediaUrl(item.previewPath) : null;
   const gifSrc = item.gifPath ? mediaUrl(item.gifPath) : null;
-  const rawSrc = mediaUrl(item.localPath);
+  const fallbackRemote = item.shareUrl ?? item.sourceUrl ?? null;
+  const rawSrc = item.localPath ? mediaUrl(item.localPath) : fallbackRemote;
 
   useEffect(() => {
     return () => {
@@ -107,11 +108,11 @@ export const MediaTile = memo(function MediaTile({
     if (dx * dx + dy * dy >= 64) {
       dragOriginRef.current = null;
       didDragRef.current = true;
-      const dragFile = item.gifPath ?? item.localPath;
-      const dragIcon = item.posterPath ?? (!isVideo ? item.localPath : "");
-      if (dragIcon) {
+      const dragFile = item.gifPath ?? (item.localPath || null);
+      const dragIcon = item.posterPath ?? (!isVideo && item.localPath ? item.localPath : "");
+      if (dragFile && dragIcon) {
         startDrag({ item: [dragFile], icon: dragIcon, mode: "copy" }).catch(() => {});
-      } else {
+      } else if (item.localPath) {
         prepareDragFile(item.id).catch(() => {});
       }
     }
@@ -175,7 +176,7 @@ export const MediaTile = memo(function MediaTile({
       ) : showVideoFallback ? (
         <video
           ref={videoRef}
-          src={rawSrc}
+          src={rawSrc ?? undefined}
           muted
           loop
           playsInline
@@ -193,6 +194,11 @@ export const MediaTile = memo(function MediaTile({
           <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-medium text-white/90 border border-white/15">
             <VibeIcon vibe={item.primaryVibe} size={11} weight="fill" />
             {vibeMeta.label}
+          </span>
+        )}
+        {item.sourceProvider === "klipy" && !compact && (
+          <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 rounded-full bg-black/60 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200/90 border border-white/15">
+            KLIPY
           </span>
         )}
         <div className="ml-auto flex items-center gap-1 pointer-events-auto">

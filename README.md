@@ -58,13 +58,15 @@ npm install
 npm run tauri dev
 ```
 
-## 🌐 KLIPY Discover
+## KLIPY Discover
 
-Official release builds use the repository Actions secret **`MIMORA_KLIPY_API_KEY`**.
-
-**Secret location:** Repository → **Settings → Secrets and variables → Actions → Repository secrets** → **New repository secret**.
-
-KLIPY attribution is shown in Discover. The app does not ask users to enter an API key.
+- **Bookmark-style Favourites:** Starring a KLIPY GIF in Discover saves only its ID, title, original KLIPY URLs, and tags as a Favourite bookmark. It never writes permanent KLIPY media files into your Local Library (`source_type = 'local'`).
+- **Original URL Usage:** Copying or using a KLIPY GIF routes directly through its original KLIPY CDN URL (`Powered by KLIPY` attribution shown in Discover, Quick Picker, and bookmarked tiles). Mimora never downloads, caches in `_tmp`, or FFmpeg-transcodes KLIPY media.
+- **Credential Handling (OWASP MASWE-0004):**
+  - Release installers use the repository Actions secret **`MIMORA_KLIPY_API_KEY`** (`Repository -> Settings -> Secrets and variables -> Actions`).
+  - `src-tauri/build.rs` applies a per-build OS CSPRNG XOR byte mask and slot permutation so no contiguous plaintext key literal sits in `.rdata` (avoiding raw `option_env!()` literals). At runtime, `klipy_cred.rs` reconstructs the key transiently inside a `zeroize::Zeroizing<String>` buffer exclusively inside Rust backend HTTP calls, scrubs URL tokens from errors/logs via `without_url()` and `redact_klipy_secrets()`, and never exposes the credential to frontend JS or Tauri commands.
+  - Development builds resolve `MIMORA_KLIPY_API_KEY` from the runtime environment.
+  - **Remaining client-side risk:** Because requests originate directly from the desktop client to `api.klipy.com` without an intermediary backend proxy, client-side masking only raises the bar against static binary inspection (`strings`/scanners). An attacker with local debugger access, memory inspection, or TLS interception can still extract the active key at runtime; provider-side KLIPY rate limits, quota alerts, and secret rotation via CI releases remain necessary.
 
 ## 🛠️ Build a release
 

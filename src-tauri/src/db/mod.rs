@@ -804,4 +804,68 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn klipy_bookmark_stays_out_of_local_library_and_survives_zip_backup() {
+        let tmp = env::temp_dir().join(format!("mimora_bookmark_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+
+        let gif_id = db
+            .save_klipy_bookmark(
+                "klipy-77",
+                "PA-san Chill",
+                "https://static.klipy.com/preview/pasan.gif",
+                "https://static.klipy.com/hd/pasan.gif",
+                &["bocchi".to_string()],
+            )
+            .unwrap();
+
+        // Bookmark exists in Favourites & Library, never in Local, with zero permanent file stored
+        let favs = db
+            .list_gifs(&GifQuery {
+                favorites_only: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(favs.len(), 1);
+        assert_eq!(favs[0].id, gif_id);
+        assert!(favs[0].local_path.is_empty());
+        assert_eq!(
+            favs[0].preview_path.as_deref(),
+            Some("https://static.klipy.com/preview/pasan.gif")
+        );
+        assert_eq!(
+            favs[0].share_url.as_deref(),
+            Some("https://static.klipy.com/hd/pasan.gif")
+        );
+
+        let local_only = db
+            .list_gifs(&GifQuery {
+                source_type: Some("local"),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(local_only.is_empty());
+
+        let owned = db
+            .match_owned_urls(&["https://static.klipy.com/hd/pasan.gif".to_string()])
+            .unwrap();
+        assert_eq!(owned.get("https://static.klipy.com/hd/pasan.gif"), Some(&gif_id));
+
+        // ZIP backup/restore succeeds without requiring a local file for remote bookmarks
+        let zip_path = tmp.join("bookmark-backup.zip");
+        let bundled = crate::backup::export_zip_backup(&db, &zip_path).unwrap();
+        assert_eq!(bundled, 0);
+        crate::backup::factory_reset(&db).unwrap();
+        let summary = crate::backup::restore_backup(&db, &zip_path).unwrap();
+        assert_eq!(summary.gifs_restored, 1);
+
+        // Unstarring excludes the un-starred remote bookmark from Library while preserving Local isolation
+        db.set_favorite(&gif_id, false).unwrap();
+        let lib_after_unstar = db.list_gifs(&GifQuery::default()).unwrap();
+        assert!(lib_after_unstar.is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

@@ -74,4 +74,53 @@ describe("VirtualMediaGrid", () => {
 
     expect(onEndReached).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves scroll position when new pages append while activeIndex stays at 0", () => {
+    const scrollerRef = { current: null as HTMLDivElement | null };
+    const page1 = Array.from({ length: 36 }, (_, i) => ({
+      id: `clip-${i}`,
+      title: `Clip ${i}`,
+    }));
+
+    const { rerender } = render(
+      <VirtualMediaGrid
+        items={page1}
+        variant="picker"
+        scrollContainerRef={scrollerRef}
+        activeIndex={0}
+        hasMore
+        getKey={(item) => item.id}
+        renderItem={(item) => <div data-testid="vtile">{item.title}</div>}
+      />
+    );
+
+    const scroller = scrollerRef.current!;
+    expect(scroller).not.toBeNull();
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 420 });
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 1800 });
+    scroller.scrollTop = 920;
+
+    // Appending page 2 with unchanged activeIndex=0 must NOT reset scrollTop to 0
+    const page2 = [
+      ...page1,
+      ...Array.from({ length: 36 }, (_, i) => ({
+        id: `clip-${36 + i}`,
+        title: `Clip ${36 + i}`,
+      })),
+    ];
+
+    rerender(
+      <VirtualMediaGrid
+        items={page2}
+        variant="picker"
+        scrollContainerRef={scrollerRef}
+        activeIndex={0}
+        hasMore
+        getKey={(item) => item.id}
+        renderItem={(item) => <div data-testid="vtile">{item.title}</div>}
+      />
+    );
+
+    expect(scroller.scrollTop).toBe(920);
+  });
 });

@@ -228,4 +228,97 @@ impl Database {
         sync_fts_row(&conn, &id)?;
         Ok((id, true))
     }
+
+    /// Saves a KLIPY Discover item strictly as a metadata bookmark referencing its original
+    /// KLIPY URLs without downloading or duplicating permanent media files on disk.
+    pub fn save_klipy_bookmark(
+        &self,
+        ext_id: &str,
+        title: &str,
+        preview_url: &str,
+        download_url: &str,
+        extra_tags: &[String],
+    ) -> Result<String, String> {
+        let conn = self.writer.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+
+        let existing_id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM gifs
+                 WHERE source_url = ?1 OR share_url = ?1 OR (source_provider = 'klipy' AND source_id = ?2)
+                 LIMIT 1",
+                params![download_url, ext_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        if let Some(eid) = existing_id {
+            conn.execute(
+                "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+                params![eid, now],
+            )
+            .map_err(|e| e.to_string())?;
+            return Ok(eid);
+        }
+
+        let slug: String = title
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .chars()
+            .take(48)
+            .collect();
+        let clean_slug = if slug.is_empty() { "klipy-gif" } else { &slug };
+        let ext = if download_url.contains(".mp4") {
+            "mp4"
+        } else if download_url.contains(".webm") {
+            "webm"
+        } else if download_url.contains(".webp") {
+            "webp"
+        } else {
+            "gif"
+        };
+        let filename = format!("{clean_slug}.{ext}");
+        let id = Uuid::new_v4().to_string();
+        let bookmark_hash = format!("klipy:{ext_id}");
+        let classified = classify_and_tag_with_title(&filename, Some(title), extra_tags);
+
+        conn.execute(
+            "INSERT INTO gifs (
+                id, title, filename, local_path, mime_type, file_size, content_hash, phash, universe,
+                primary_vibe, created_at, source_type, source_provider, source_url, source_id,
+                share_url, preview_path, media_state
+            ) VALUES (?1, ?2, ?3, '', ?4, 0, ?5, NULL, ?6, ?7, ?8, 'provider', 'klipy', ?9, ?10, ?11, ?12, 3)",
+            params![
+                id,
+                classified.clean_title,
+                filename,
+                mime_for(ext),
+                bookmark_hash,
+                classified.universe,
+                classified.primary_vibe,
+                now,
+                download_url,
+                ext_id,
+                download_url,
+                preview_url,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.execute(
+            "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+            params![id, now],
+        )
+        .map_err(|e| e.to_string())?;
+
+        for tag in classified.auto_tags {
+            attach_tag(&conn, &id, &tag)?;
+        }
+        sync_fts_row(&conn, &id)?;
+        Ok(id)
+    }
 }

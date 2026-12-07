@@ -15,7 +15,10 @@ import type {
 } from "./types";
 
 export function mediaUrl(localPath: string): string {
-  return convertFileSrc(localPath);
+  const trimmed = localPath.trim();
+  if (!trimmed) return "";
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return convertFileSrc(trimmed);
 }
 
 export async function searchGifs(params: {

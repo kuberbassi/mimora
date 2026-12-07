@@ -122,11 +122,27 @@ export function VirtualMediaGrid<T>({
     activeIndex !== undefined && items[activeIndex]
       ? getKey(items[activeIndex], activeIndex)
       : null;
+  const prevActiveRef = useRef<{ index: number | undefined; key: string | null }>({
+    index: activeIndex,
+    key: activeItemKey,
+  });
 
-  // Keep active keyboard selection scrolled cleanly into view even past virtualized window
+  // Only adjust scroll when the active keyboard selection itself moves; never snap
+  // back to activeIndex (e.g. row 0) when pagination appends items or layout updates.
   useEffect(() => {
     const scroller = scrollRef.current;
-    if (activeIndex === undefined || activeIndex < 0 || !scroller || items.length === 0) return;
+    const prev = prevActiveRef.current;
+    prevActiveRef.current = { index: activeIndex, key: activeItemKey };
+
+    if (
+      activeIndex === undefined ||
+      activeIndex < 0 ||
+      !scroller ||
+      items.length === 0 ||
+      (activeIndex === prev.index && activeItemKey === prev.key)
+    ) {
+      return;
+    }
     const row = Math.floor(activeIndex / cols);
     const rowTop = row * rowStride;
     const rowBottom = rowTop + cardHeight;
@@ -135,7 +151,7 @@ export function VirtualMediaGrid<T>({
     } else if (rowBottom > scroller.scrollTop + scroller.clientHeight) {
       scroller.scrollTop = Math.max(0, rowBottom - scroller.clientHeight + 16);
     }
-  }, [activeIndex, activeItemKey, cols, rowStride, cardHeight, scrollRef]);
+  }, [activeIndex, activeItemKey, cols, rowStride, cardHeight, scrollRef, items.length]);
 
   useEffect(() => {
     if (!hasMore || totalRows === 0) {
