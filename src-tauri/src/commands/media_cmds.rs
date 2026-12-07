@@ -29,11 +29,11 @@ pub async fn import_folder(
     if !dir.is_dir() {
         return Err("Selected folder does not exist".into());
     }
-    if !copy_to_library.unwrap_or(false) {
+    if !copy_to_library.unwrap_or(true) {
         let _ = app.asset_protocol_scope().allow_directory(&dir, true);
     }
     let db = state.db.clone();
-    let copy_flag = copy_to_library.unwrap_or(false);
+    let copy_flag = copy_to_library.unwrap_or(true);
     let app_c = app.clone();
     let summary = tokio::task::spawn_blocking(move || {
         db.import_folder_with_progress(&dir, copy_flag, |scanned, name| {

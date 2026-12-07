@@ -228,6 +228,20 @@ pub fn write_auto_backup(db: &Database, app_data_dir: &Path) -> Result<String, S
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
+    // Preserve previous non-empty snapshot so transient errors or accidental clears never wipe recovery data.
+    if manifest.gifs.is_empty() && dest.is_file() {
+        if let Ok(existing_raw) = fs::read_to_string(&dest) {
+            if let Ok(existing) = serde_json::from_str::<BackupManifest>(&existing_raw) {
+                if !existing.gifs.is_empty() {
+                    return Ok(existing.exported_at);
+                }
+            }
+        }
+    }
+    if dest.is_file() {
+        let prev = app_data_dir.join("backups").join("mimora-auto-backup.prev.json");
+        let _ = fs::copy(&dest, &prev);
+    }
     let json = serde_json::to_string(&manifest).map_err(|e| e.to_string())?;
     let tmp = dest.with_extension("json.tmp");
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
@@ -255,16 +269,6 @@ fn is_remote_bookmark(source_type: &str, local_path: &str) -> bool {
 
 pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String> {
     let manifest = build_manifest(db, true)?;
-    if let Some(missing) = manifest
-        .gifs
-        .iter()
-        .find(|g| g.archived_rel_path.is_none() && !is_remote_bookmark(&g.source_type, &g.local_path))
-    {
-        return Err(format!(
-            "Cannot export a complete backup because a media file is missing: {}",
-            missing.filename
-        ));
-    }
     if let Some(p) = dest_zip.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
@@ -322,12 +326,11 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
         fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
 
         for g in &mut parsed.gifs {
-            if g.archived_rel_path.is_none() && is_remote_bookmark(&g.source_type, &g.local_path) {
+            let Some(rel) = g.archived_rel_path.as_deref() else {
+                // Keep remote bookmarks and any metadata-only entries whose source file was absent
+                // during export without failing the rest of the backup restore.
                 continue;
-            }
-            let rel = g.archived_rel_path.as_deref().ok_or_else(|| {
-                format!("Backup is missing media for {}", g.filename)
-            })?;
+            };
             let mut entry = archive
                 .by_name(rel)
                 .map_err(|_| format!("Backup archive is missing media for {}", g.filename))?;
@@ -387,7 +390,13 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
 
     let mut gifs_restored = 0usize;
     for g in &manifest.gifs {
-        let restore_state = if is_remote_bookmark(&g.source_type, &g.local_path) { 3 } else { 0 };
+        let restore_state = if is_remote_bookmark(&g.source_type, &g.local_path) {
+            3
+        } else if g.local_path.trim().is_empty() || !Path::new(&g.local_path).is_file() {
+            2
+        } else {
+            0
+        };
         tx
             .execute(
                 "INSERT OR REPLACE INTO gifs (
@@ -488,6 +497,11 @@ pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummar
 }
 
 pub fn factory_reset(db: &Database) -> Result<(), String> {
+    if let Some(app_data_dir) = db.media_dir.parent() {
+        let backups = app_data_dir.join("backups");
+        let _ = fs::remove_file(backups.join("mimora-auto-backup.json"));
+        let _ = fs::remove_file(backups.join("mimora-auto-backup.prev.json"));
+    }
     {
         let conn = db.writer.lock().map_err(|e| e.to_string())?;
         conn.execute_batch(
@@ -629,6 +643,29 @@ mod tests {
         assert!(legacy_settings.always_animate_grid);
         assert!(legacy_settings.auto_update_check);
         assert!(!legacy_settings.launch_at_startup);
+
+        // Resilient ZIP backup succeeds even when some local files are missing on disk
+        let missing_src = tmp.join("vanished.gif");
+        fs::write(&missing_src, b"GIF89a_will_vanish").unwrap();
+        let (vanished_id, _) = db.import_single_file(&missing_src, false, None, Some("https://cdn.discordapp.com/attachments/1/2/vanished.gif?ex=old"), None, &[]).unwrap();
+        let present_src = tmp.join("kept.gif");
+        fs::write(&present_src, b"GIF89a_kept").unwrap();
+        let (kept_id, _) = db.import_single_file(&present_src, true, None, None, None, &[]).unwrap();
+        fs::remove_file(&missing_src).unwrap();
+
+        let partial_zip = tmp.join("resilient-backup.zip");
+        let bundled = export_zip_backup(&db, &partial_zip).unwrap();
+        assert_eq!(bundled, 3);
+
+        // Non-empty auto-backup is preserved even if empty write_auto_backup is called
+        write_auto_backup(&db, &tmp).unwrap();
+        assert!(auto_backup_path(&tmp).is_file());
+
+        factory_reset(&db).unwrap();
+        let restored = restore_backup(&db, &partial_zip).unwrap();
+        assert_eq!(restored.gifs_restored, 4);
+        assert!(Path::new(&db.get_gif(&kept_id).unwrap().local_path).is_file());
+        assert_eq!(db.get_gif(&vanished_id).unwrap().filename, "vanished.gif");
 
         let _ = fs::remove_dir_all(&tmp);
     }

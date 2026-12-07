@@ -336,8 +336,8 @@ export function App() {
     try {
       const selected = await open({ directory: true, multiple: false });
       if (typeof selected === "string") {
-        const res = await importFolder(selected, false);
-        showToast(`Imported ${res.imported} items (${res.duplicates} duplicates skipped)`);
+        const res = await importFolder(selected, true);
+        showToast(`Imported ${res.imported} items into Mimora vault (${res.duplicates} duplicates skipped)`);
         refreshLibrary(true);
         refreshBackupInfo();
       }

@@ -105,6 +105,30 @@ impl Database {
 
     /// Imports a media item with an optional explicit title preserved from external metadata.
     #[allow(clippy::too_many_arguments)]
+    /// Normalizes volatile Discord CDN query signatures while leaving permanent URLs exact.
+    fn canonical_source_url(url: &str) -> String {
+        if url.contains("cdn.discordapp.com/attachments/") || url.contains("media.discordapp.net/attachments/") {
+            return url.split('?').next().unwrap_or(url).to_string();
+        }
+        url.to_string()
+    }
+
+    fn resolve_library_dest(&self, gif_id: &str, filename: &str, src_path: &Path, bytes: &[u8], copy_to_library: bool) -> Result<PathBuf, String> {
+        if !copy_to_library {
+            return Ok(src_path.to_path_buf());
+        }
+        let dest = self
+            .media_dir
+            .join("library")
+            .join(format!("{}_{}", &gif_id[..8.min(gif_id.len())], filename));
+        if let Some(p) = dest.parent() {
+            fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+        Ok(dest)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn import_single_file_with_title(
         &self,
         src_path: &Path,
@@ -117,30 +141,59 @@ impl Database {
     ) -> Result<(String, bool), String> {
         let bytes = fs::read(src_path).map_err(|e| e.to_string())?;
         let content_hash = hex::encode(Sha256::digest(&bytes));
+        let filename = src_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("reaction.gif")
+            .to_string();
 
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
-        let existing_id: Option<String> = conn
+        let existing_hash: Option<(String, String, String)> = conn
             .query_row(
-                "SELECT id FROM gifs WHERE content_hash = ?1",
+                "SELECT id, local_path, source_type FROM gifs WHERE content_hash = ?1",
                 params![content_hash],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()
             .map_err(|e| e.to_string())?;
-        if let Some(eid) = existing_id {
+        if let Some((eid, existing_lp, existing_st)) = existing_hash {
+            if existing_st != "provider"
+                && (existing_lp.trim().is_empty() || !Path::new(&existing_lp).is_file())
+            {
+                let repaired_path = self.resolve_library_dest(&eid, &filename, src_path, &bytes, copy_to_library)?;
+                conn.execute(
+                    "UPDATE gifs SET local_path = ?1, file_size = ?2, media_state = 0 WHERE id = ?3",
+                    params![repaired_path.to_string_lossy().to_string(), bytes.len() as i64, eid],
+                )
+                .map_err(|e| e.to_string())?;
+            }
             return Ok((eid, false));
         }
 
         if let Some(url) = source_url.filter(|u| !u.is_empty()) {
-            let url_match: Option<String> = conn
+            let canon = Self::canonical_source_url(url);
+            let url_like = format!("{canon}?%");
+            let url_match: Option<(String, String, String)> = conn
                 .query_row(
-                    "SELECT id FROM gifs WHERE source_url = ?1 OR share_url = ?1",
-                    params![url],
-                    |r| r.get(0),
+                    "SELECT id, local_path, source_type FROM gifs
+                     WHERE source_url = ?1 OR share_url = ?1 OR source_url = ?2 OR source_url LIKE ?3
+                     LIMIT 1",
+                    params![url, canon, url_like],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
-            if let Some(eid) = url_match {
+            if let Some((eid, existing_lp, existing_st)) = url_match {
+                if existing_st != "provider"
+                    && (existing_lp.trim().is_empty() || !Path::new(&existing_lp).is_file())
+                {
+                    let repaired_path = self.resolve_library_dest(&eid, &filename, src_path, &bytes, copy_to_library)?;
+                    conn.execute(
+                        "UPDATE gifs SET local_path = ?1, file_size = ?2, content_hash = ?3, source_url = ?4, media_state = 0 WHERE id = ?5",
+                        params![repaired_path.to_string_lossy().to_string(), bytes.len() as i64, content_hash, url, eid],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
                 return Ok((eid, false));
             }
         }
@@ -164,11 +217,6 @@ impl Database {
             }
         }
 
-        let filename = src_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("reaction.gif")
-            .to_string();
         let ext = src_path
             .extension()
             .and_then(|e| e.to_str())

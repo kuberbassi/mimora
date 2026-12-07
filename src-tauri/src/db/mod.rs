@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-const LOGIC_VERSION: &str = "7";
+const LOGIC_VERSION: &str = "8";
 const CURRENT_SCHEMA_VERSION: i64 = 2;
 pub(super) const SIDECAR: &str = "mimora-sources.json";
 pub(super) const TAG_SEP: char = '\u{1f}';
@@ -242,6 +242,14 @@ impl Database {
         if ver.as_deref() == Some(LOGIC_VERSION) {
             return Ok(());
         }
+        if let (Some(cur), Ok(target)) = (
+            ver.as_deref().and_then(|v| v.parse::<u32>().ok()),
+            LOGIC_VERSION.parse::<u32>(),
+        ) {
+            if cur >= target {
+                return Ok(());
+            }
+        }
 
         let mut stmt = conn
             .prepare(
@@ -264,6 +272,7 @@ impl Database {
         let promoted_vibes: Option<&[&str]> = match ver.as_deref() {
             Some("5") => Some(&["dead", "relax"]),
             Some("6") => Some(&["relax"]),
+            Some("7") => Some(&[]),
             _ => None,
         };
 
@@ -338,6 +347,31 @@ impl Database {
             }
             sync_fts_row(&tx, &id)?;
         }
+
+        // Logic v8: convert previously downloaded KLIPY items to bookmark references using
+        // their original KLIPY CDN URLs while keeping titles, moods, favourites, and packs.
+        tx.execute(
+            "UPDATE gifs
+             SET source_type = 'provider',
+                 source_provider = 'klipy',
+                 local_path = '',
+                 file_size = 0,
+                 share_url = COALESCE(NULLIF(share_url, ''), source_url),
+                 preview_path = CASE
+                     WHEN preview_path LIKE 'http%' THEN preview_path
+                     ELSE COALESCE(NULLIF(source_url, ''), share_url)
+                 END,
+                 media_state = 3
+             WHERE (
+                    LOWER(COALESCE(source_url, '')) LIKE '%klipy.com/%'
+                 OR LOWER(COALESCE(share_url, '')) LIKE '%klipy.com/%'
+                 OR LOWER(COALESCE(source_url, '')) LIKE '%klipy.co/%'
+                 OR LOWER(COALESCE(share_url, '')) LIKE '%klipy.co/%'
+             )
+               AND (source_type != 'provider' OR local_path != '' OR preview_path IS NULL OR preview_path NOT LIKE 'http%')",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
 
         tx.execute(
             "INSERT INTO settings (key, value) VALUES ('logic_version', ?1)
@@ -861,10 +895,91 @@ mod tests {
         let summary = crate::backup::restore_backup(&db, &zip_path).unwrap();
         assert_eq!(summary.gifs_restored, 1);
 
-        // Unstarring excludes the un-starred remote bookmark from Library while preserving Local isolation
+        // Unstarring removes the remote bookmark from Favourites while keeping it out of Local
         db.set_favorite(&gif_id, false).unwrap();
-        let lib_after_unstar = db.list_gifs(&GifQuery::default()).unwrap();
-        assert!(lib_after_unstar.is_empty());
+        let favs_after_unstar = db
+            .list_gifs(&GifQuery {
+                favorites_only: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(favs_after_unstar.is_empty());
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn v7_to_v8_rewires_local_klipy_to_bookmarks_and_repairs_missing_local_files() {
+        let tmp = env::temp_dir().join(format!("mimora_v8_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let klipy_id: String;
+        let discord_id: String;
+        {
+            let db = Database::init(&tmp).unwrap();
+            let k_file = tmp.join("pasan-klipy.gif");
+            let d_file = tmp.join("bro-gone.gif");
+            fs::write(&k_file, b"GIF89a_klipy").unwrap();
+            fs::write(&d_file, b"GIF89a_discord").unwrap();
+
+            (klipy_id, _) = db
+                .import_single_file(
+                    &k_file,
+                    false,
+                    Some("klipy"),
+                    Some("https://static.klipy.com/ii/abc/pasan.gif"),
+                    Some("https://static.klipy.com/ii/abc/pasan.gif"),
+                    &[],
+                )
+                .unwrap();
+            db.set_favorite(&klipy_id, true).unwrap();
+
+            (discord_id, _) = db
+                .import_single_file(
+                    &d_file,
+                    false,
+                    None,
+                    Some("https://cdn.discordapp.com/attachments/10/20/bro.gif?ex=old"),
+                    None,
+                    &[],
+                )
+                .unwrap();
+            fs::remove_file(&d_file).unwrap();
+
+            // Simulate v7 DB with legacy local_path on KLIPY row
+            let conn = db.writer.lock().unwrap();
+            conn.execute(
+                "UPDATE gifs SET source_type = 'local', file_size = 123, media_state = 0 WHERE id = ?1",
+                params![&klipy_id],
+            )
+            .unwrap();
+            conn.execute("UPDATE settings SET value = '7' WHERE key = 'logic_version'", [])
+                .unwrap();
+        }
+
+        let reopened = Database::init(&tmp).unwrap();
+        let k_row = reopened.get_gif(&klipy_id).unwrap();
+        assert_eq!(k_row.source_provider.as_deref(), Some("klipy"));
+        assert!(k_row.local_path.is_empty());
+        assert_eq!(k_row.preview_path.as_deref(), Some("https://static.klipy.com/ii/abc/pasan.gif"));
+        assert!(k_row.is_favorite);
+
+        // Re-importing the recovered Discord file via fresh signed URL heals the existing row in place
+        let recovered = tmp.join("bro-recovered.gif");
+        fs::write(&recovered, b"GIF89a_discord").unwrap();
+        let (repaired_id, inserted) = reopened
+            .import_single_file(
+                &recovered,
+                true,
+                Some("url"),
+                Some("https://cdn.discordapp.com/attachments/10/20/bro.gif?ex=new_sig"),
+                None,
+                &[],
+            )
+            .unwrap();
+        assert_eq!(repaired_id, discord_id);
+        assert!(!inserted);
+        let d_row = reopened.get_gif(&discord_id).unwrap();
+        assert!(Path::new(&d_row.local_path).is_file());
 
         let _ = fs::remove_dir_all(&tmp);
     }
