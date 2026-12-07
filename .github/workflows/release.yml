@@ -12,6 +12,7 @@ permissions:
 jobs:
   release-windows:
     runs-on: windows-latest
+    environment: release
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -38,8 +39,19 @@ jobs:
           npm test
           npm run build
 
+      - name: Verify KLIPY release secret
+        env:
+          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MIMORA_KLIPY_API_KEY)) {
+            throw "Missing MIMORA_KLIPY_API_KEY in the release GitHub environment secrets."
+          }
+
       - name: Run Rust checks before bundling
         working-directory: src-tauri
+        env:
+          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
         run: |
           cargo test
           cargo clippy --all-targets -- -D warnings
@@ -47,6 +59,7 @@ jobs:
       - name: Build Tauri Windows installers
         env:
           MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
+        shell: pwsh
         run: npx tauri build
 
       - name: Generate SHA-256 checksums
