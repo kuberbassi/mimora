@@ -484,9 +484,14 @@ export function App() {
       });
       if (!dest) return;
       showToast("Creating portable backup...");
-      const count = await exportBackup(dest);
+      const summary = await exportBackup(dest);
       refreshBackupInfo();
-      showToast(`Exported full backup (${count} media files + settings)`);
+      const unavailableNotice = summary.mediaFilesUnavailable
+        ? `; ${summary.mediaFilesUnavailable} local media files were unavailable`
+        : "";
+      showToast(
+        `ZIP backup created (${summary.mediaFilesIncluded} media files included${unavailableNotice})`
+      );
     } catch (e) {
       showToast(`Export failed: ${String(e)}`);
     }
@@ -574,8 +579,11 @@ export function App() {
       const res = await syncGdriveNow();
       const next = await getGdriveStatus();
       setGdriveStatus(next);
+      const unavailableNotice = res.localMediaUnavailable
+        ? `, ${res.localMediaUnavailable} local media files unavailable`
+        : "";
       showToast(
-        `Synced ${res.totalItems} items (${res.localMediaFiles} local media) to Google Drive`
+        `Synced ${res.totalItems} items (${res.localMediaFiles} local media${unavailableNotice}) to Google Drive`
       );
     } catch (e) {
       const next = await getGdriveStatus().catch(() => null);

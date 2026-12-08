@@ -203,7 +203,7 @@ export function SettingsView({
           </div>
 
           <p className="text-xs leading-relaxed text-white/55">
-            Connect Google Drive to sync and restore your library automatically across installs, or export an extra portable ZIP copy locally.
+            Automatic local snapshots save library data and settings, but not media files. ZIP exports and Google Drive sync include available local media; Mimora reports when a file is missing.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">

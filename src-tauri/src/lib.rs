@@ -830,6 +830,7 @@ fn spawn_backup_worker(
 
     // Separate 15s-debounced cloud sync worker so rapid triage/starring batches into 1 Drive upload.
     tauri::async_runtime::spawn(async move {
+        let mut retry_delay = std::time::Duration::from_secs(30);
         loop {
             cloud_notify_c.notified().await;
             loop {
@@ -844,11 +845,15 @@ fn spawn_backup_worker(
             match gdrive::sync_to_drive(&db_cloud, &dir_cloud, &http, false).await {
                 Ok(res) if res.uploaded_zip || res.uploaded_manifest => {
                     let _ = app_c.emit("gdrive-status-changed", gdrive::get_status(&dir_cloud));
+                    retry_delay = std::time::Duration::from_secs(30);
                 }
-                Ok(_) => {}
+                Ok(_) => retry_delay = std::time::Duration::from_secs(30),
                 Err(err) => {
                     logger::warn(&format!("Google Drive auto-sync failed: {err}"));
                     let _ = app_c.emit("gdrive-status-changed", gdrive::get_status(&dir_cloud));
+                    tokio::time::sleep(retry_delay).await;
+                    cloud_notify_c.notify_one();
+                    retry_delay = (retry_delay * 2).min(std::time::Duration::from_secs(15 * 60));
                 }
             }
             trim_working_set();
@@ -945,6 +950,7 @@ pub fn run() {
                 .expect("failed to resolve app data dir");
             logger::init(&data_dir);
             let db = Arc::new(Database::init(&data_dir).expect("failed to init sqlite"));
+            backup::cleanup_interrupted_backups(&data_dir, &db);
             cleanup_stale_temp(&db.media_dir.join("_tmp"));
             updater::cleanup_updates_dir(&data_dir);
             let _ = app.asset_protocol_scope().allow_directory(&db.media_dir, true);
@@ -1236,9 +1242,9 @@ pub fn run() {
             }
 
             let is_autostart = startup::has_autostart_arg(std::env::args());
-            if !is_autostart {
-                backup_notify.notify_one();
-            }
+            // Also sync on hidden startup so a previous interrupted/offline Drive sync
+            // is retried even before the user makes another library change.
+            backup_notify.notify_one();
             app.manage(AppState {
                 db,
                 app_data_dir: data_dir,

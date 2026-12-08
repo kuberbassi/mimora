@@ -1,14 +1,17 @@
 use crate::db::{rebuild_fts_all, AppSettings, Database};
 use chrono::Utc;
-use rusqlite::params;
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+static AUTO_BACKUP_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -73,9 +76,47 @@ pub struct RestoreSummary {
     pub collections_restored: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupExportSummary {
+    pub media_files_included: usize,
+    pub media_files_unavailable: usize,
+}
+
+fn read_backup_settings(conn: &Connection) -> Result<AppSettings, String> {
+    let mut settings = AppSettings::default();
+    let mut stmt = conn
+        .prepare("SELECT key, value FROM settings")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    for row in rows {
+        let (key, value) = row.map_err(|e| e.to_string())?;
+        match key.as_str() {
+            "shortcut" => settings.shortcut = value,
+            "auto_paste" => settings.auto_paste = value == "true",
+            "close_to_tray" => settings.close_to_tray = value == "true",
+            "paste_mode" => settings.paste_mode = value,
+            "always_animate_grid" => settings.always_animate_grid = value == "true",
+            "auto_update_check" => settings.auto_update_check = value == "true",
+            "launch_at_startup" => settings.launch_at_startup = value == "true",
+            _ => {}
+        }
+    }
+    Ok(settings)
+}
+
 pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<BackupManifest, String> {
-    let settings = db.get_settings()?;
-    let conn = db.reader.lock().map_err(|e| e.to_string())?;
+    // Hold the single writer connection while taking the manifest so related
+    // rows and settings cannot come from different moments in time.
+    let conn = db.writer.lock().map_err(|e| e.to_string())?;
+    let settings = read_backup_settings(&conn)?;
 
     let mut gif_stmt = conn
         .prepare(
@@ -98,7 +139,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         let tag_rows = all_tags
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
-        for (gid, tname) in tag_rows.flatten() {
+        for row in tag_rows {
+            let (gid, tname) = row.map_err(|e| e.to_string())?;
             tags_by_gif.entry(gid).or_default().push(tname);
         }
     }
@@ -132,7 +174,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         .map_err(|e| e.to_string())?;
 
     let mut gifs = Vec::new();
-    for row in rows.flatten() {
+    for row in rows {
+        let row = row.map_err(|e| e.to_string())?;
         let id = row.0.clone();
         let tags = tags_by_gif.remove(&id).unwrap_or_default();
 
@@ -182,7 +225,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         let item_rows = item_stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map_err(|e| e.to_string())?;
-        for (cid, gid) in item_rows.flatten() {
+        for row in item_rows {
+            let (cid, gid) = row.map_err(|e| e.to_string())?;
             items_by_col.entry(cid).or_default().push(gid);
         }
     }
@@ -203,7 +247,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
         .map_err(|e| e.to_string())?;
 
     let mut collections = Vec::new();
-    for c in col_rows.flatten() {
+    for row in col_rows {
+        let c = row.map_err(|e| e.to_string())?;
         let gif_ids = items_by_col.remove(&c.0).unwrap_or_default();
         collections.push(BackupCollectionRow {
             id: c.0,
@@ -227,7 +272,66 @@ pub fn auto_backup_path(app_data_dir: &Path) -> PathBuf {
     app_data_dir.join("backups").join("mimora-auto-backup.json")
 }
 
+fn cleanup_orphan_restore_dirs(conn: &Connection, media_dir: &Path) {
+    let mut stmt = match conn.prepare("SELECT local_path FROM gifs") {
+        Ok(stmt) => stmt,
+        Err(_) => return,
+    };
+    let paths = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        Ok(paths) => paths,
+        Err(_) => return,
+    };
+    let mut referenced_dirs = HashSet::new();
+    for path in paths {
+        let Ok(path) = path else {
+            return;
+        };
+        let path = PathBuf::from(path);
+        if path.starts_with(media_dir.join("restored")) {
+            if let Some(parent) = path.parent() {
+                referenced_dirs.insert(parent.to_path_buf());
+            }
+        }
+    }
+
+    let restored_dir = media_dir.join("restored");
+    if let Ok(entries) = fs::read_dir(&restored_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(".restore-")
+                || (name.starts_with("restore-") && !referenced_dirs.contains(&path))
+            {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+    }
+}
+
+pub fn cleanup_interrupted_backups(app_data_dir: &Path, db: &Database) {
+    let backup_dir = app_data_dir.join("backups");
+    if let Ok(entries) = fs::read_dir(&backup_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name == "mimora-cloud-staging.zip"
+                || path.extension().is_some_and(|ext| ext == "tmp" || ext == "part")
+            {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    let _ = fs::remove_dir_all(backup_dir.join("_cloud_restore"));
+
+    if let Ok(conn) = db.writer.lock() {
+        cleanup_orphan_restore_dirs(&conn, &db.media_dir);
+    }
+}
+
 pub fn write_auto_backup(db: &Database, app_data_dir: &Path) -> Result<String, String> {
+    let _guard = AUTO_BACKUP_LOCK.lock().map_err(|e| e.to_string())?;
     let manifest = build_manifest(db, false)?;
     let dest = auto_backup_path(app_data_dir);
     if let Some(p) = dest.parent() {
@@ -248,9 +352,24 @@ pub fn write_auto_backup(db: &Database, app_data_dir: &Path) -> Result<String, S
         let _ = fs::copy(&dest, &prev);
     }
     let json = serde_json::to_string(&manifest).map_err(|e| e.to_string())?;
-    let tmp = dest.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    let tmp = dest.with_file_name(format!(
+        "mimora-auto-backup.{}.tmp",
+        uuid::Uuid::new_v4()
+    ));
+    let write_result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| e.to_string())?;
+        file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&tmp, &dest).map_err(|e| e.to_string())
+    })();
+    if write_result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    write_result?;
     Ok(manifest.exported_at)
 }
 
@@ -272,36 +391,96 @@ fn is_remote_bookmark(source_type: &str, local_path: &str) -> bool {
     source_type == "provider" && local_path.trim().is_empty()
 }
 
-pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<usize, String> {
+pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<BackupExportSummary, String> {
     let manifest = build_manifest(db, true)?;
+    write_zip_backup(&manifest, dest_zip)
+}
+
+fn write_zip_backup(
+    manifest: &BackupManifest,
+    dest_zip: &Path,
+) -> Result<BackupExportSummary, String> {
     if let Some(p) = dest_zip.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
-    let file = File::create(dest_zip).map_err(|e| e.to_string())?;
-    let mut zip = ZipWriter::new(file);
-    let json_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    // Media files are already compressed, so store them directly for blazing fast exports
-    let media_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let temp_zip = dest_zip.with_file_name(format!(
+        ".{}.{}.tmp",
+        dest_zip
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("mimora-backup.zip"),
+        uuid::Uuid::new_v4()
+    ));
+    let result = (|| {
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_zip)
+            .map_err(|e| e.to_string())?;
+        let mut zip = ZipWriter::new(file);
+        let json_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        // Media files are already compressed, so store them directly.
+        let media_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
 
-    let manifest_json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    zip.start_file("manifest.json", json_opts)
-        .map_err(|e| e.to_string())?;
-    zip.write_all(manifest_json.as_bytes())
-        .map_err(|e| e.to_string())?;
+        let manifest_json = serde_json::to_vec_pretty(manifest).map_err(|e| e.to_string())?;
+        zip.start_file("manifest.json", json_opts)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(&manifest_json).map_err(|e| e.to_string())?;
 
-    let mut bundled = 0usize;
-    for g in &manifest.gifs {
-        if let Some(rel) = &g.archived_rel_path {
-            let bytes = fs::read(&g.local_path)
-                .map_err(|e| format!("Failed to add {} to the backup: {e}", g.filename))?;
+        let mut bundled = 0usize;
+        let mut unavailable = 0usize;
+        let mut buffer = [0_u8; 128 * 1024];
+        for gif in &manifest.gifs {
+            let Some(rel) = &gif.archived_rel_path else {
+                if gif.source_type == "local" {
+                    unavailable += 1;
+                }
+                continue;
+            };
+            let mut source = File::open(&gif.local_path)
+                .map_err(|e| format!("Failed to add {} to the backup: {e}", gif.filename))?;
             zip.start_file(rel, media_opts).map_err(|e| e.to_string())?;
-            zip.write_all(&bytes).map_err(|e| e.to_string())?;
+            let mut copied = 0_u64;
+            let mut hasher = Sha256::new();
+            loop {
+                let read = source
+                    .read(&mut buffer)
+                    .map_err(|e| format!("Failed to read {} for backup: {e}", gif.filename))?;
+                if read == 0 {
+                    break;
+                }
+                copied += read as u64;
+                hasher.update(&buffer[..read]);
+                zip.write_all(&buffer[..read])
+                    .map_err(|e| format!("Failed to write {} to backup: {e}", gif.filename))?;
+            }
+            if copied != gif.file_size.max(0) as u64 {
+                return Err(format!(
+                    "Media size changed while exporting {}. The backup was not replaced.",
+                    gif.filename
+                ));
+            }
+            if hex::encode(hasher.finalize()) != gif.content_hash {
+                return Err(format!(
+                    "Media changed while exporting {}. The backup was not replaced.",
+                    gif.filename
+                ));
+            }
             bundled += 1;
         }
-    }
 
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(bundled)
+        let file = zip.finish().map_err(|e| e.to_string())?;
+        file.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&temp_zip, dest_zip).map_err(|e| e.to_string())?;
+        Ok(BackupExportSummary {
+            media_files_included: bundled,
+            media_files_unavailable: unavailable,
+        })
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_zip);
+    }
+    result
 }
 
 pub fn extract_zip_manifest(db: &Database, zip_path: &Path) -> Result<BackupManifest, String> {
@@ -319,65 +498,103 @@ pub fn extract_zip_manifest(db: &Database, zip_path: &Path) -> Result<BackupMani
     let mut parsed: BackupManifest =
         serde_json::from_str(&manifest_str).map_err(|e| e.to_string())?;
 
-    // Extract missing local files into media_dir/restored/
+    // Extract into a new restore-specific directory so an interrupted restore
+    // can never truncate media already referenced by the live library.
     let restored_dir = db.media_dir.join("restored");
     fs::create_dir_all(&restored_dir).map_err(|e| e.to_string())?;
+    let restore_id = uuid::Uuid::new_v4();
+    let staging_dir = restored_dir.join(format!(".restore-{restore_id}.tmp"));
+    let final_dir = restored_dir.join(format!("restore-{restore_id}"));
+    let mut staged_any = false;
 
-    for g in &mut parsed.gifs {
-        let Some(rel) = g.archived_rel_path.as_deref() else {
-            // Keep remote bookmarks and any metadata-only entries whose source file was absent
-            // during export without failing the rest of the backup restore.
-            continue;
-        };
-        let mut entry = archive
-            .by_name(rel)
-            .map_err(|_| format!("Backup archive is missing media for {}", g.filename))?;
-        let clean_name = Path::new(rel)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(&g.filename)
-            .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
-            .replace("..", "_");
-        let safe_id: String = g
-            .id
-            .chars()
-            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
-            .collect();
-        if safe_id.is_empty() {
-            return Err("Backup contains a media item with an invalid ID".to_string());
-        }
-        let dest = restored_dir.join(format!("{}_{}", safe_id, clean_name));
-        let mut out_f = File::create(&dest).map_err(|e| e.to_string())?;
-        let copied = std::io::copy(&mut entry, &mut out_f).map_err(|e| e.to_string())?;
-        if copied != g.file_size.max(0) as u64 {
-            return Err(format!(
-                "Backup media size does not match the manifest for {}",
-                g.filename
-            ));
-        }
-        out_f.flush().map_err(|e| e.to_string())?;
-        let mut restored_file = File::open(&dest).map_err(|e| e.to_string())?;
-        let mut hasher = Sha256::new();
-        let mut buffer = [0_u8; 64 * 1024];
-        loop {
-            let read = restored_file
-                .read(&mut buffer)
-                .map_err(|e| e.to_string())?;
-            if read == 0 {
-                break;
+    let result = (|| {
+        let mut buffer = [0_u8; 128 * 1024];
+        for gif in &mut parsed.gifs {
+            let Some(rel) = gif.archived_rel_path.as_deref() else {
+                // Metadata-only rows and provider bookmarks have no archived bytes.
+                continue;
+            };
+            if gif.file_size < 0 {
+                return Err(format!("Invalid media size in backup for {}", gif.filename));
             }
-            hasher.update(&buffer[..read]);
+            let mut entry = archive
+                .by_name(rel)
+                .map_err(|_| format!("Backup archive is missing media for {}", gif.filename))?;
+            let expected_size = gif.file_size as u64;
+            if entry.size() != expected_size {
+                return Err(format!(
+                    "Backup media size does not match the manifest for {}",
+                    gif.filename
+                ));
+            }
+
+            let clean_name = Path::new(rel)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(&gif.filename)
+                .replace(['/', '\\', ':', '"', '*', '?', '<', '>', '|'], "_")
+                .replace("..", "_");
+            let safe_id: String = gif
+                .id
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-' || *ch == '_')
+                .collect();
+            if safe_id.is_empty() {
+                return Err("Backup contains a media item with an invalid ID".to_string());
+            }
+            if !staged_any {
+                fs::create_dir(&staging_dir).map_err(|e| e.to_string())?;
+                staged_any = true;
+            }
+            let file_name = format!("{safe_id}_{clean_name}");
+            let staged_path = staging_dir.join(&file_name);
+            let mut output = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&staged_path)
+                .map_err(|e| e.to_string())?;
+            let mut copied = 0_u64;
+            let mut hasher = Sha256::new();
+            loop {
+                let read = entry.read(&mut buffer).map_err(|e| e.to_string())?;
+                if read == 0 {
+                    break;
+                }
+                copied += read as u64;
+                if copied > expected_size {
+                    return Err(format!(
+                        "Backup media exceeds its declared size for {}",
+                        gif.filename
+                    ));
+                }
+                output.write_all(&buffer[..read]).map_err(|e| e.to_string())?;
+                hasher.update(&buffer[..read]);
+            }
+            if copied != expected_size {
+                return Err(format!(
+                    "Backup media size does not match the manifest for {}",
+                    gif.filename
+                ));
+            }
+            if hex::encode(hasher.finalize()) != gif.content_hash {
+                return Err(format!(
+                    "Backup media checksum does not match the manifest for {}",
+                    gif.filename
+                ));
+            }
+            output.flush().map_err(|e| e.to_string())?;
+            output.sync_all().map_err(|e| e.to_string())?;
+            gif.local_path = final_dir.join(file_name).to_string_lossy().to_string();
         }
-        let restored_hash = hex::encode(hasher.finalize());
-        if restored_hash != g.content_hash {
-            return Err(format!(
-                "Backup media checksum does not match the manifest for {}",
-                g.filename
-            ));
+        if staged_any {
+            fs::rename(&staging_dir, &final_dir).map_err(|e| e.to_string())?;
         }
-        g.local_path = dest.to_string_lossy().to_string();
+        Ok(parsed)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staging_dir);
     }
-    Ok(parsed)
+    result
 }
 
 pub fn restore_backup(db: &Database, backup_path: &Path) -> Result<RestoreSummary, String> {
@@ -508,6 +725,7 @@ pub fn restore_manifest_into_db(db: &Database, manifest: &BackupManifest) -> Res
 
     rebuild_fts_all(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
+    cleanup_orphan_restore_dirs(&conn, &db.media_dir);
     Ok(RestoreSummary {
         gifs_restored,
         collections_restored,
@@ -610,7 +828,7 @@ mod tests {
 
         let zip_path = tmp.join("backup.zip");
         let bundled = export_zip_backup(&db, &zip_path).unwrap();
-        assert_eq!(bundled, 2);
+        assert_eq!(bundled.media_files_included, 2);
         fs::write(&other_gif, b"modified_live_file").unwrap();
 
         factory_reset(&db).unwrap();
@@ -634,6 +852,14 @@ mod tests {
         let restored_other = db.get_gif(&other_gif_id).unwrap();
         assert!(!restored_other.is_favorite);
         assert_eq!(fs::read(&restored_other.local_path).unwrap(), b"GIF89a_other_bytes");
+        let first_restore_dir = Path::new(&restored_favorite.local_path)
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        restore_backup(&db, &zip_path).unwrap();
+        let second_restore_path = db.get_gif(&gif_id).unwrap().local_path;
+        assert!(Path::new(&second_restore_path).is_file());
+        assert!(!first_restore_dir.exists());
 
         // Old backups may contain the retired custom key; ignore it and use defaults for new settings.
         let legacy_json = tmp.join("legacy.json");
@@ -673,11 +899,13 @@ mod tests {
 
         let partial_zip = tmp.join("resilient-backup.zip");
         let bundled = export_zip_backup(&db, &partial_zip).unwrap();
-        assert_eq!(bundled, 3);
+        assert_eq!(bundled.media_files_included, 3);
+        assert_eq!(bundled.media_files_unavailable, 1);
 
         // Non-empty auto-backup is preserved even if empty write_auto_backup is called
         write_auto_backup(&db, &tmp).unwrap();
         assert!(auto_backup_path(&tmp).is_file());
+        write_auto_backup(&db, &tmp).unwrap();
 
         factory_reset(&db).unwrap();
         let restored = restore_backup(&db, &partial_zip).unwrap();
@@ -685,6 +913,133 @@ mod tests {
         assert!(Path::new(&db.get_gif(&kept_id).unwrap().local_path).is_file());
         assert_eq!(db.get_gif(&vanished_id).unwrap().filename, "vanished.gif");
 
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn failed_zip_export_preserves_the_previous_valid_backup() {
+        let tmp = env::temp_dir().join(format!("mimora_atomic_export_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let source = tmp.join("kept.gif");
+        fs::write(&source, b"GIF89a_atomic_export").unwrap();
+        db.import_single_file(&source, true, None, None, None, &[])
+            .unwrap();
+
+        let zip_path = tmp.join("portable.zip");
+        export_zip_backup(&db, &zip_path).unwrap();
+        let previous_backup = fs::read(&zip_path).unwrap();
+
+        // Reproduce a media file disappearing after the manifest was captured.
+        let manifest = build_manifest(&db, true).unwrap();
+        fs::remove_file(&manifest.gifs[0].local_path).unwrap();
+        assert!(write_zip_backup(&manifest, &zip_path).is_err());
+        assert_eq!(fs::read(&zip_path).unwrap(), previous_backup);
+
+        let restored = restore_backup(&db, &zip_path).unwrap();
+        assert_eq!(restored.gifs_restored, 1);
+        let row = db.list_gifs(&Default::default()).unwrap().remove(0);
+        assert_eq!(fs::read(row.local_path).unwrap(), b"GIF89a_atomic_export");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn invalid_restore_media_does_not_overwrite_a_live_restored_file() {
+        let tmp = env::temp_dir().join(format!("mimora_atomic_restore_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let source = tmp.join("favorite.gif");
+        fs::write(&source, b"GIF89a_valid_restore").unwrap();
+        let (gif_id, _) = db
+            .import_single_file(&source, true, None, None, None, &[])
+            .unwrap();
+        let valid_zip = tmp.join("valid.zip");
+        export_zip_backup(&db, &valid_zip).unwrap();
+        restore_backup(&db, &valid_zip).unwrap();
+
+        let live_path = db.get_gif(&gif_id).unwrap().local_path;
+        assert_eq!(fs::read(&live_path).unwrap(), b"GIF89a_valid_restore");
+
+        let mut invalid_manifest = build_manifest(&db, true).unwrap();
+        let archived_path = invalid_manifest.gifs[0]
+            .archived_rel_path
+            .clone()
+            .unwrap();
+        invalid_manifest.gifs[0].content_hash = "0".repeat(64);
+        let invalid_zip = tmp.join("invalid.zip");
+        let file = File::create(&invalid_zip).unwrap();
+        let mut zip = ZipWriter::new(file);
+        zip.start_file(
+            "manifest.json",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )
+        .unwrap();
+        zip.write_all(&serde_json::to_vec(&invalid_manifest).unwrap())
+            .unwrap();
+        zip.start_file(
+            archived_path,
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(b"GIF89a_valid_restore").unwrap();
+        zip.finish().unwrap();
+
+        assert!(restore_backup(&db, &invalid_zip).is_err());
+        assert_eq!(db.get_gif(&gif_id).unwrap().local_path, live_path);
+        assert_eq!(fs::read(&live_path).unwrap(), b"GIF89a_valid_restore");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn startup_cleanup_removes_only_stale_backup_staging() {
+        let tmp = env::temp_dir().join(format!("mimora_backup_cleanup_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let backups = tmp.join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        fs::write(auto_backup_path(&tmp), b"keep-current-snapshot").unwrap();
+        fs::write(backups.join("mimora-cloud-staging.zip"), b"stale").unwrap();
+        fs::write(backups.join("mimora-auto-backup.abcd.tmp"), b"partial").unwrap();
+        fs::create_dir_all(backups.join("_cloud_restore")).unwrap();
+        fs::write(backups.join("_cloud_restore/partial.zip"), b"partial").unwrap();
+
+        let restored_dir = db.media_dir.join("restored");
+        let live_dir = restored_dir.join("restore-live");
+        let orphan_dir = restored_dir.join("restore-orphan");
+        let staging_dir = restored_dir.join(".restore-staging.tmp");
+        fs::create_dir_all(&live_dir).unwrap();
+        fs::create_dir_all(&orphan_dir).unwrap();
+        fs::create_dir_all(&staging_dir).unwrap();
+        let live_media = live_dir.join("item.gif");
+        fs::write(&live_media, b"GIF89a_live").unwrap();
+        fs::write(orphan_dir.join("item.gif"), b"orphan").unwrap();
+        fs::write(staging_dir.join("item.gif"), b"partial").unwrap();
+        db.import_single_file(&live_media, false, None, None, None, &[])
+            .unwrap();
+
+        cleanup_interrupted_backups(&tmp, &db);
+
+        assert_eq!(fs::read(auto_backup_path(&tmp)).unwrap(), b"keep-current-snapshot");
+        assert!(!backups.join("mimora-cloud-staging.zip").exists());
+        assert!(!backups.join("mimora-auto-backup.abcd.tmp").exists());
+        assert!(!backups.join("_cloud_restore").exists());
+        assert!(live_media.is_file());
+        assert!(!orphan_dir.exists());
+        assert!(!staging_dir.exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn writer_connection_uses_full_sqlite_durability() {
+        let tmp = env::temp_dir().join(format!("mimora_full_sync_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let conn = db.writer.lock().unwrap();
+        let synchronous: i64 = conn
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(synchronous, 2);
+        drop(conn);
         let _ = fs::remove_dir_all(&tmp);
     }
 }

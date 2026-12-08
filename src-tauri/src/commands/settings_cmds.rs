@@ -1,4 +1,4 @@
-use crate::backup::{BackupInfo, RestoreSummary};
+use crate::backup::{BackupExportSummary, BackupInfo, RestoreSummary};
 use crate::db::AppSettings;
 use crate::ffmpeg::FfmpegStatus;
 use crate::gdrive::{CloudSyncResult, GoogleDriveStatus};
@@ -66,8 +66,13 @@ pub fn get_backup_info(state: State<'_, AppState>) -> Result<BackupInfo, String>
 }
 
 #[tauri::command]
-pub fn export_backup(state: State<'_, AppState>, dest_path: String) -> Result<usize, String> {
-    let _ = backup::write_auto_backup(&state.db, &state.app_data_dir);
+pub fn export_backup(
+    state: State<'_, AppState>,
+    dest_path: String,
+) -> Result<BackupExportSummary, String> {
+    if let Err(err) = backup::write_auto_backup(&state.db, &state.app_data_dir) {
+        logger::warn(&format!("Automatic snapshot before export failed: {err}"));
+    }
     backup::export_zip_backup(&state.db, Path::new(&dest_path))
 }
 

@@ -10,8 +10,10 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -21,6 +23,7 @@ const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata https:/
 const CLOUD_ZIP_NAME: &str = "mimora-cloud-backup.zip";
 const CLOUD_MANIFEST_NAME: &str = "mimora-cloud-manifest.json";
 const SESSION_FILE: &str = "gdrive-session.dat";
+static DRIVE_SYNC_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/google_cred_gen.rs"));
@@ -66,6 +69,7 @@ pub struct CloudSyncResult {
     pub uploaded_manifest: bool,
     pub total_items: usize,
     pub local_media_files: usize,
+    pub local_media_unavailable: usize,
     pub synced_at: String,
 }
 
@@ -630,8 +634,8 @@ async fn upload_resumable_file(
     mime_type: &str,
     file_path: &Path,
 ) -> Result<u64, String> {
-    let bytes = fs::read(file_path).map_err(|e| e.to_string())?;
-    let total = bytes.len() as u64;
+    let mut file = File::open(file_path).map_err(|e| e.to_string())?;
+    let total = file.metadata().map_err(|e| e.to_string())?.len();
 
     let meta = if existing_id.is_some() {
         serde_json::json!({ "name": name })
@@ -680,11 +684,14 @@ async fn upload_resumable_file(
         return Ok(0);
     }
 
-    let mut offset = 0usize;
-    while offset < bytes.len() {
-        let end = (offset + CHUNK_SIZE).min(bytes.len());
-        let chunk = bytes[offset..end].to_vec();
-        let range = format!("bytes {}-{}/{}", offset, end - 1, bytes.len());
+    let mut offset = 0_u64;
+    while offset < total {
+        let chunk_len = (total - offset).min(CHUNK_SIZE as u64) as usize;
+        let mut chunk = vec![0_u8; chunk_len];
+        file.read_exact(&mut chunk)
+            .map_err(|e| format!("Failed to read cloud backup during upload: {e}"))?;
+        let end = offset + chunk_len as u64;
+        let range = format!("bytes {}-{}/{}", offset, end - 1, total);
         let put_res = http
             .put(&session_uri)
             .header("Content-Type", mime_type)
@@ -694,7 +701,7 @@ async fn upload_resumable_file(
             .await
             .map_err(|e| format!("Drive chunk upload failed: {e}"))?;
         let st = put_res.status();
-        if end < bytes.len() {
+        if end < total {
             if st.as_u16() != 308 && !st.is_success() {
                 return Err(format!("Drive chunk upload rejected (HTTP {st})"));
             }
@@ -767,13 +774,32 @@ async fn download_drive_file(
     if !res.status().is_success() {
         return Err(format!("Drive download returned HTTP {}", res.status()));
     }
-    let bytes = res.bytes().await.map_err(|e| e.to_string())?;
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p).map_err(|e| e.to_string())?;
     }
-    let tmp = dest.with_extension("part");
-    fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, dest).map_err(|e| e.to_string())
+    let tmp = dest.with_file_name(format!(
+        ".{}.{}.part",
+        dest.file_name().and_then(|name| name.to_str()).unwrap_or("cloud-backup"),
+        Uuid::new_v4()
+    ));
+    let result = async {
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|e| e.to_string())?;
+        let mut response = res;
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+            output.write_all(&chunk).map_err(|e| e.to_string())?;
+        }
+        output.sync_all().map_err(|e| e.to_string())?;
+        fs::rename(&tmp, dest).map_err(|e| e.to_string())
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn compute_signatures(manifest: &BackupManifest) -> (String, String, usize) {
@@ -806,6 +832,25 @@ pub async fn sync_to_drive(
     http: &reqwest::Client,
     force: bool,
 ) -> Result<CloudSyncResult, String> {
+    let _sync_guard = DRIVE_SYNC_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
+    let result = sync_to_drive_locked(db, app_data_dir, http, force).await;
+    if let Err(err) = &result {
+        let mut session = load_session(app_data_dir);
+        session.last_sync_error = Some(err.clone());
+        let _ = save_session(app_data_dir, &session);
+    }
+    result
+}
+
+async fn sync_to_drive_locked(
+    db: &Database,
+    app_data_dir: &Path,
+    http: &reqwest::Client,
+    force: bool,
+) -> Result<CloudSyncResult, String> {
     let mut session = load_session(app_data_dir);
     let token = match refresh_access_token(&session, http).await {
         Ok(t) => t,
@@ -819,6 +864,11 @@ pub async fn sync_to_drive(
     let manifest = backup::build_manifest(db, true)?;
     let total_items = manifest.gifs.len();
     let (media_sig, manifest_sig, local_media_files) = compute_signatures(&manifest);
+    let local_media_unavailable = manifest
+        .gifs
+        .iter()
+        .filter(|gif| gif.source_type == "local" && gif.archived_rel_path.is_none())
+        .count();
 
     let remote_files = list_app_data_files(http, &token).await?;
     let remote_zip = remote_files.iter().find(|f| f.name == CLOUD_ZIP_NAME);
@@ -880,6 +930,7 @@ pub async fn sync_to_drive(
         uploaded_manifest,
         total_items,
         local_media_files,
+        local_media_unavailable,
         synced_at,
     })
 }

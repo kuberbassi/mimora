@@ -132,6 +132,11 @@ export interface BackupInfo {
   totalGifs: number;
 }
 
+export interface BackupExportSummary {
+  mediaFilesIncluded: number;
+  mediaFilesUnavailable: number;
+}
+
 export interface GoogleDriveStatus {
   configured: boolean;
   hasBundledClient: boolean;
@@ -151,6 +156,7 @@ export interface CloudSyncResult {
   uploadedManifest: boolean;
   totalItems: number;
   localMediaFiles: number;
+  localMediaUnavailable: number;
   syncedAt: string;
 }
 

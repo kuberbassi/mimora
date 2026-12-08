@@ -43,7 +43,7 @@ npm install
 npm run tauri dev
 ```
 
-Build a Windows release by pushing a version tag such as `v1.0.0`. GitHub Actions builds the installer and publishes a GitHub Release. The KLIPY API key is supplied to the workflow through the `MIMORA_KLIPY_API_KEY` repository Actions secret.
+Build a Windows release by pushing a version tag such as `v1.0.1`. GitHub Actions builds the installer and publishes a GitHub Release. The KLIPY API key is supplied to the workflow through the `MIMORA_KLIPY_API_KEY` repository Actions secret.
 
 ## Website
 

@@ -192,7 +192,7 @@ impl Database {
             .execute_batch(
                 "
                 PRAGMA journal_mode = WAL;
-                PRAGMA synchronous = NORMAL;
+                PRAGMA synchronous = FULL;
                 PRAGMA foreign_keys = ON;
                 PRAGMA temp_store = MEMORY;
                 PRAGMA cache_size = -16000;
@@ -890,7 +890,8 @@ mod tests {
         // ZIP backup/restore succeeds without requiring a local file for remote bookmarks
         let zip_path = tmp.join("bookmark-backup.zip");
         let bundled = crate::backup::export_zip_backup(&db, &zip_path).unwrap();
-        assert_eq!(bundled, 0);
+        assert_eq!(bundled.media_files_included, 0);
+        assert_eq!(bundled.media_files_unavailable, 0);
         crate::backup::factory_reset(&db).unwrap();
         let summary = crate::backup::restore_backup(&db, &zip_path).unwrap();
         assert_eq!(summary.gifs_restored, 1);

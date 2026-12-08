@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type {
   AppSettings,
+  BackupExportSummary,
   BackupInfo,
   CategoryCounts,
   CloudSyncResult,
@@ -194,7 +195,7 @@ export async function getBackupInfo(): Promise<BackupInfo> {
   return invoke("get_backup_info");
 }
 
-export async function exportBackup(destPath: string): Promise<number> {
+export async function exportBackup(destPath: string): Promise<BackupExportSummary> {
   return invoke("export_backup", { destPath });
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "mimora"
-version = "1.0.0"
+version = "1.0.1"
 description = "Mimora - Local-first universal GIF and reaction library"
 authors = ["Kuber Bassi"]
 edition = "2021"
@@ -26,7 +26,7 @@ rusqlite = { version = "0.35", features = ["bundled"] }
 sha2 = "0.10"
 hex = "0.4"
 walkdir = "2"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 tokio = { version = "1", features = ["full"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
