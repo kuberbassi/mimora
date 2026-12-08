@@ -294,6 +294,40 @@ async fn ensure_gif_file(
     Ok(item.local_path.clone())
 }
 
+// Keep the attachment alive long enough for the target app to read the clipboard.
+async fn copy_klipy_attachment(state: &AppState, url: &str) -> Result<(), String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "Invalid KLIPY media URL")?;
+    let host = parsed.host_str().unwrap_or_default();
+    if parsed.scheme() != "https" || !(host == "klipy.com" || host.ends_with(".klipy.com") || host == "klipy.co" || host.ends_with(".klipy.co")) {
+        return Err("Untrusted KLIPY media URL".into());
+    }
+    let (ffmpeg_path, _) = ffmpeg::resolve_ffmpeg(&state.app_data_dir)
+        .ok_or("FFmpeg is required to prepare this attachment")?;
+    let temp_dir = state.db.media_dir.join("_tmp");
+    let id = uuid::Uuid::new_v4();
+    let source = temp_dir.join(format!("klipy-{id}.gif"));
+    let output = temp_dir.join(format!("klipy-{id}.mp4"));
+    let result = async {
+        media::download(&state.http, url, &source).await?;
+        let input = source.clone();
+        let dest = output.clone();
+        tokio::task::spawn_blocking(move || ffmpeg::convert_to_mp4(&ffmpeg_path, &input, &dest))
+            .await.map_err(|e| e.to_string())??;
+        clipboard_win::copy_file(&output.to_string_lossy())?;
+        Ok::<(), String>(())
+    }.await;
+    let _ = std::fs::remove_file(&source);
+    if result.is_err() {
+        let _ = std::fs::remove_file(&output);
+    } else {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+            let _ = std::fs::remove_file(output);
+        });
+    }
+    result
+}
+
 #[tauri::command]
 pub async fn copy_and_use_gif(
     app: AppHandle,
@@ -321,8 +355,13 @@ pub async fn copy_and_use_gif(
             .or(item.source_url.as_deref())
             .filter(|u| !u.trim().is_empty())
             .ok_or_else(|| "KLIPY bookmark reference has no valid URL".to_string())?;
-        clipboard_win::copy_text(link)?;
-        "link".to_string()
+        if is_picker && target.is_whatsapp_or_telegram() && mode != "link"
+            && copy_klipy_attachment(&state, link).await.is_ok() {
+            "mp4".to_string()
+        } else {
+            clipboard_win::copy_text(link)?;
+            "link".to_string()
+        }
     } else if (mode == "link" && item.share_url.is_some())
         || (mode == "smart" && is_picker && target.is_discord() && item.share_url.is_some())
     {
@@ -440,12 +479,16 @@ pub async fn use_klipy_gif(
         ForegroundTarget::default()
     };
 
-    // Always use KLIPY's original CDN URL rather than downloading, caching, or transcoding
-    // KLIPY assets on disk.
-    clipboard_win::copy_text(&item.download_url)?;
+    let outcome = if from_p && target.is_whatsapp_or_telegram() && settings.paste_mode != "link"
+        && copy_klipy_attachment(&state, &item.download_url).await.is_ok() {
+        "mp4"
+    } else {
+        clipboard_win::copy_text(&item.download_url)?;
+        "link"
+    };
 
     if from_p {
         dispatch_paste_to_target(&app, &target, settings.auto_paste);
     }
-    Ok("link".to_string())
+    Ok(outcome.to_string())
 }
