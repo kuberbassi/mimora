@@ -44,6 +44,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
   const [vibeDraft, setVibeDraft] = useState("general");
   const [favDraft, setFavDraft] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -71,6 +72,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
 
   useEffect(() => {
     if (current) {
+      setPreviewFailed(false);
       setTitleDraft(current.title);
       setUniverseDraft(current.universe || "live_meme");
       setVibeDraft(current.primaryVibe || "general");
@@ -191,7 +193,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
   }
 
   const isVideo = current.mimeType.startsWith("video/");
-  const rawSrc = mediaUrl(current.localPath);
+  const rawSrc = mediaUrl(current.localPath || current.previewPath || current.shareUrl || current.sourceUrl || "");
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-hidden">
@@ -234,7 +236,9 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
               transition={{ type: "spring", stiffness: 420, damping: 30 }}
               className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-black/30"
             >
-              {isVideo ? (
+              {!rawSrc || previewFailed ? (
+                <p className="px-6 text-center text-sm text-white/60">Preview unavailable. The original file or link may no longer be accessible.</p>
+              ) : isVideo ? (
                 <video
                   ref={videoRef}
                   src={rawSrc}
@@ -242,12 +246,14 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
                   loop
                   muted
                   playsInline
+                  onError={() => setPreviewFailed(true)}
                   className="max-h-full max-w-full rounded-2xl object-contain"
                 />
               ) : (
                 <FlushableGifImg
                   src={rawSrc}
                   alt={current.title}
+                  onError={() => setPreviewFailed(true)}
                   className="max-h-full max-w-full rounded-2xl object-contain"
                 />
               )}

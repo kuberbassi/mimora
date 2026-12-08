@@ -833,10 +833,12 @@ fn spawn_backup_worker(
         let mut retry_delay = std::time::Duration::from_secs(30);
         loop {
             cloud_notify_c.notified().await;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
             loop {
                 tokio::select! {
                     _ = cloud_notify_c.notified() => continue,
                     _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => break,
+                    _ = tokio::time::sleep_until(deadline) => break,
                 }
             }
             if !gdrive::is_auto_sync_ready(&dir_cloud) {
@@ -863,10 +865,12 @@ fn spawn_backup_worker(
     tauri::async_runtime::spawn(async move {
         loop {
             notify.notified().await;
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             loop {
                 tokio::select! {
                     _ = notify.notified() => continue,
                     _ = tokio::time::sleep(std::time::Duration::from_millis(1200)) => break,
+                    _ = tokio::time::sleep_until(deadline) => break,
                 }
             }
             let db_c = db.clone();

@@ -203,7 +203,7 @@ export function SettingsView({
           </div>
 
           <p className="text-xs leading-relaxed text-white/55">
-            Automatic local snapshots save library data and settings, but not media files. ZIP exports and Google Drive sync include available local media; Mimora reports when a file is missing.
+            Your library and imported media stay on this device. Local snapshots also save library data and settings. Export a ZIP or connect Google Drive to back up available media for recovery on another device.
           </p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">

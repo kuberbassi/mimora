@@ -103,13 +103,6 @@ pub fn compute_dhash(path: &Path) -> Option<String> {
     Some(format!("{bits:016x}"))
 }
 
-pub fn hamming_hex(a: &str, b: &str) -> u32 {
-    match (u64::from_str_radix(a, 16), u64::from_str_radix(b, 16)) {
-        (Ok(x), Ok(y)) => (x ^ y).count_ones(),
-        _ => 64,
-    }
-}
-
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")

@@ -1,6 +1,6 @@
 use super::{attach_tag, sync_fts_row, Database, ImportSummary, SIDECAR};
 use crate::logic_engine::{classify_custom_media, format_vault_filename};
-use crate::media::{compute_dhash, hamming_hex, TenorRef};
+use crate::media::{compute_dhash, TenorRef};
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
@@ -228,24 +228,6 @@ impl Database {
         }
 
         let phash = compute_dhash(src_path);
-        // Skip fuzzy dHash dedup for explicit provider/URL saves so distinct remote GIFs never
-        // collide on dark or similar frames and silently adopt an unrelated local GIF's title.
-        if source_provider.is_none() {
-            if let Some(ref ph) = phash {
-                let mut ph_stmt = conn
-                    .prepare_cached("SELECT id, phash FROM gifs WHERE phash IS NOT NULL")
-                    .map_err(|e| e.to_string())?;
-                let mut rows = ph_stmt.query([]).map_err(|e| e.to_string())?;
-                while let Ok(Some(r)) = rows.next() {
-                    let eid: String = r.get(0).unwrap_or_default();
-                    let other_ph: String = r.get(1).unwrap_or_default();
-                    if hamming_hex(ph, &other_ph) <= 4 {
-                        return Ok((eid, false));
-                    }
-                }
-            }
-        }
-
         let ext = src_path
             .extension()
             .and_then(|e| e.to_str())

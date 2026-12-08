@@ -874,6 +874,10 @@ async fn sync_to_drive_locked(
     let remote_zip = remote_files.iter().find(|f| f.name == CLOUD_ZIP_NAME);
     let remote_manifest = remote_files.iter().find(|f| f.name == CLOUD_MANIFEST_NAME);
 
+    if session.last_sync_at.is_none() && (remote_zip.is_some() || remote_manifest.is_some()) {
+        return Err("An existing Google Drive backup was found. Restore it before syncing this installation to avoid replacing it.".into());
+    }
+
     let need_zip = force
         || remote_zip.is_none()
         || session.last_media_sig.as_deref() != Some(media_sig.as_str());
@@ -882,13 +886,19 @@ async fn sync_to_drive_locked(
         || remote_manifest.is_none()
         || session.last_manifest_sig.as_deref() != Some(manifest_sig.as_str());
 
+    if need_zip && local_media_unavailable > 0 && remote_zip.is_some() {
+        return Err(format!(
+            "Google Drive backup was preserved because {local_media_unavailable} local media files are unavailable. Restore or repair those files before syncing again."
+        ));
+    }
+
     let mut uploaded_zip = false;
     let mut uploaded_manifest = false;
     let mut archive_bytes = remote_zip.map(|f| f.size).unwrap_or(session.cloud_archive_bytes);
 
     if need_zip {
         let staging = app_data_dir.join("backups").join("mimora-cloud-staging.zip");
-        backup::export_zip_backup(db, &staging)?;
+        backup::write_zip_backup(&manifest, &staging)?;
         let res = upload_resumable_file(
             http,
             &token,
@@ -940,6 +950,10 @@ pub async fn restore_from_drive(
     app_data_dir: &Path,
     http: &reqwest::Client,
 ) -> Result<RestoreSummary, String> {
+    let _sync_guard = DRIVE_SYNC_LOCK
+        .get_or_init(|| tokio::sync::Mutex::new(()))
+        .lock()
+        .await;
     let session = load_session(app_data_dir);
     let token = refresh_access_token(&session, http).await?;
     let remote_files = list_app_data_files(http, &token).await?;
@@ -973,19 +987,14 @@ pub async fn restore_from_drive(
 
     let final_manifest = match (zip_manifest, cloud_manifest) {
         (Some(zm), Some(mut cm)) if cm.exported_at > zm.exported_at => {
-            let mut path_by_id: HashMap<String, String> = HashMap::new();
             let mut path_by_hash: HashMap<String, String> = HashMap::new();
             for g in &zm.gifs {
                 if !g.local_path.trim().is_empty() && Path::new(&g.local_path).is_file() {
-                    path_by_id.insert(g.id.clone(), g.local_path.clone());
                     path_by_hash.insert(g.content_hash.clone(), g.local_path.clone());
                 }
             }
             for g in &mut cm.gifs {
-                if let Some(lp) = path_by_id
-                    .get(&g.id)
-                    .or_else(|| path_by_hash.get(&g.content_hash))
-                {
+                if let Some(lp) = path_by_hash.get(&g.content_hash) {
                     g.local_path = lp.clone();
                 }
             }
@@ -996,5 +1005,12 @@ pub async fn restore_from_drive(
         (None, None) => return Err("Failed to parse Google Drive backup manifest.".into()),
     };
 
-    backup::restore_manifest_into_db(db, &final_manifest)
+    let summary = backup::restore_manifest_into_db(db, &final_manifest)?;
+    let mut session = load_session(app_data_dir);
+    if session.last_sync_at.is_none() {
+        session.last_sync_at = Some(Utc::now().to_rfc3339());
+        session.last_sync_error = None;
+        save_session(app_data_dir, &session)?;
+    }
+    Ok(summary)
 }

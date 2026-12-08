@@ -396,7 +396,7 @@ pub fn export_zip_backup(db: &Database, dest_zip: &Path) -> Result<BackupExportS
     write_zip_backup(&manifest, dest_zip)
 }
 
-fn write_zip_backup(
+pub(crate) fn write_zip_backup(
     manifest: &BackupManifest,
     dest_zip: &Path,
 ) -> Result<BackupExportSummary, String> {

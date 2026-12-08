@@ -100,13 +100,13 @@ export function PrivacyPage() {
             <code className="inline-block max-w-full break-all rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
               https://www.googleapis.com/auth/drive.appdata
             </code>{" "}
-            — Grants read and write access exclusively to Mimora&apos;s hidden application data folder (<code className="text-xs text-white/85">appDataFolder</code>). Mimora cannot see, list, read, modify, or delete any other files or folders in your Google Drive.
+            : Grants read and write access exclusively to Mimora&apos;s hidden application data folder (<code className="text-xs text-white/85">appDataFolder</code>). Mimora cannot see, list, read, modify, or delete any other files or folders in your Google Drive.
           </li>
           <li>
             <code className="inline-block max-w-full break-all rounded bg-white/10 px-1.5 py-0.5 text-xs text-violet-200">
               https://www.googleapis.com/auth/userinfo.email
             </code>{" "}
-            — Used solely to display which Google account is currently connected in Mimora Settings.
+            : Used solely to display which Google account is currently connected in Mimora Settings.
           </li>
         </ul>
         <p>

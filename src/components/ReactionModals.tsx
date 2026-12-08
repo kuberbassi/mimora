@@ -390,7 +390,7 @@ export function ImportUrlModal({
             mode === "upload" ? "liquid-pill-active text-white" : "text-white/60 hover:text-white"
           }`}
         >
-          <UploadSimple size={14} weight="duotone" />
+          <UploadSimple size={16} weight="regular" className="shrink-0" />
           Upload Custom
         </button>
       </div>
