@@ -57,7 +57,9 @@ export function useKlipyDiscover({
     if (query === debouncedQueryRef.current) return;
     const t = setTimeout(() => {
       debouncedQueryRef.current = query;
-      fetchingRef.current = false;
+      fetchingRef.current = true;
+      hasMoreRef.current = false;
+      setHasMore(false);
       setDebouncedQuery(query);
       setPage(1);
     }, debounceMs);

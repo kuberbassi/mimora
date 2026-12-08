@@ -135,6 +135,7 @@ export function DiscoverView({
       ) : (
         <VirtualMediaGrid
           items={klipy.results}
+          paginationKey={klipy.debouncedQuery}
           variant="main"
           scrollContainerRef={scrollContainerRef}
           hasMore={klipy.hasMore && !klipy.loading && !klipy.loadingMore}

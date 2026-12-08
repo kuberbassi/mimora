@@ -5,6 +5,20 @@ import { VirtualMediaGrid } from "../components/VirtualMediaGrid";
 afterEach(cleanup);
 
 describe("VirtualMediaGrid", () => {
+  it.each(["main", "picker"] as const)("requests another page after returning to trending in %s", (variant) => {
+    const items = Array.from({ length: 8 }, (_, i) => ({ id: `clip-${i}` }));
+    const onEndReached = vi.fn();
+    const grid = (paginationKey: string) => (
+      <VirtualMediaGrid items={items} variant={variant} paginationKey={paginationKey} hasMore
+        onEndReached={onEndReached} getKey={(item) => item.id} renderItem={(item) => <div>{item.id}</div>} />
+    );
+    const { rerender } = render(grid(""));
+    expect(onEndReached).toHaveBeenCalledTimes(1);
+    rerender(grid("cats"));
+    expect(onEndReached).toHaveBeenCalledTimes(2);
+    rerender(grid(""));
+    expect(onEndReached).toHaveBeenCalledTimes(3);
+  });
   it("mounts only the windowed subset of tiles and stays valid when items shrink", () => {
     const manyItems = Array.from({ length: 200 }, (_, i) => ({
       id: `item-${i}`,

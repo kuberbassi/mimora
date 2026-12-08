@@ -507,6 +507,7 @@ export function PickerWindow() {
             </div>
           ) : (
             <VirtualMediaGrid
+              paginationKey={klipy.debouncedQuery}
               items={klipy.results}
               variant="picker"
               scrollContainerRef={scrollContainerRef}

@@ -11,6 +11,7 @@ interface VirtualMediaGridProps<T> {
   overscanRows?: number;
   hasMore?: boolean;
   onEndReached?: () => void;
+  paginationKey?: string;
   footer?: ReactNode;
 }
 
@@ -36,6 +37,7 @@ export function VirtualMediaGrid<T>({
   overscanRows = 1,
   hasMore = false,
   onEndReached,
+  paginationKey,
   footer,
 }: VirtualMediaGridProps<T>) {
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
@@ -44,6 +46,11 @@ export function VirtualMediaGrid<T>({
   const onEndReachedRef = useRef(onEndReached);
   onEndReachedRef.current = onEndReached;
   const lastEndTriggerLenRef = useRef<number>(-1);
+  const paginationKeyRef = useRef(paginationKey);
+  if (paginationKeyRef.current !== paginationKey) {
+    paginationKeyRef.current = paginationKey;
+    lastEndTriggerLenRef.current = -1;
+  }
 
   const [metrics, setMetrics] = useState({
     width: variant === "picker" ? 640 : 880,
@@ -162,7 +169,7 @@ export function VirtualMediaGrid<T>({
       lastEndTriggerLenRef.current = items.length;
       onEndReachedRef.current?.();
     }
-  }, [endRow, totalRows, hasMore, items.length]);
+  }, [endRow, totalRows, hasMore, items.length, paginationKey]);
 
   const topSpacer = startRow * rowStride;
   const bottomSpacer = Math.max(0, (totalRows - 1 - endRow) * rowStride);
