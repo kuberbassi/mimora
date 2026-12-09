@@ -83,3 +83,6 @@ npm run build
     <img src="src/assets/powered-by-klipy-lightbg.svg" height="22" alt="Powered by KLIPY" />
   </a>
 </div>
+
+
+Copyright © 2026 Kuber Bassi. Original project source code is licensed under the [GNU General Public License v3.0 only](LICENSE). Third-party components and assets retain their own licenses and notices.
