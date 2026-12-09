@@ -1,8 +1,8 @@
 <div align="center">
   <img src="src/assets/mimora-squircle.png" width="88" height="88" alt="Mimora" />
   <h1>Mimora</h1>
-  <p><strong>Your GIF library. One hotkey away.</strong></p>
-  <p>A local-first reaction library and Quick Picker for Windows 11.</p>
+  <p><strong>Your reaction library. One hotkey away.</strong></p>
+  <p>A local-first Windows reaction library with a global hotkey picker, app-aware sharing, and portable backups.</p>
   <p>
     <a href="https://mimora.kuberbassi.com">Website</a> ·
     <a href="https://github.com/kuberbassi/mimora/releases/latest">Download</a> ·
@@ -20,15 +20,38 @@
 
 Mimora also includes collections, favourites, mood tagging, app-aware paste, and a review queue. Your library and imported media are stored locally on your Windows device.
 
-## Quick controls
+## Quick Picker
+
+Press the configurable global hotkey (default `Ctrl + Shift + G`) from another app, search your library, and select a reaction. Mimora remembers the foreground window and copies the chosen format to the clipboard; with auto-paste enabled, it returns focus and sends paste to that window. Smart mode uses a share link for Discord when available, prepares an MP4 for WhatsApp or Telegram, and otherwise uses a file. Paste format and auto-paste are configurable; the receiving app ultimately determines how the content appears.
+
+```mermaid
+flowchart LR
+    A[Global hotkey] --> B[Quick Picker]
+    B --> C[Search local library or KLIPY Discover]
+    C --> D[Select with keyboard]
+    D --> E[Choose link or media file]
+    E --> F[Windows clipboard]
+    F --> G[Optionally return to previous app and paste]
+```
+
+The picker is created hidden on first use and shown after its interface is ready. A recently hidden picker can be reused; when idle, Mimora lowers its WebView memory target and eventually destroys the window. Optional Windows startup opens Mimora in the tray without opening the main window. Startup and retrieval times vary with the device, media, and network.
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl + Shift + G` | Open or close Quick Picker |
-| `Tab` | Change library scope |
+| `Ctrl + Shift + G` | Open or close Quick Picker (default; configurable) |
+| Type | Search the selected scope |
+| `Tab` / `Shift + Tab` | Cycle scopes forward / backward |
 | Arrow keys | Move between reactions |
-| `Enter` | Copy and paste |
-| `Esc` | Clear search or close |
+| `Enter` | Copy selection and optionally auto-paste |
+| `Esc` | Clear search, then close |
+
+## Library, KLIPY and backups
+
+Mimora stores library metadata, tags, collections, favourites and settings in a local SQLite database. Imported GIFs, videos and images are managed as local media; links can be imported too. KLIPY Discover searches the external service, and starring a result saves a local metadata bookmark with provider URLs rather than a permanent copy of its media. Discover, remote previews and retrieval require a network connection. For WhatsApp and Telegram, Mimora can temporarily download a KLIPY GIF and convert it to MP4 for the clipboard; if preparation fails, it falls back to the link.
+
+Export a ZIP from Settings for a portable backup: it contains a JSON manifest and available local media, plus references for provider bookmarks. The export reports unavailable local files, which cannot be recovered from that archive. Local automatic JSON snapshots preserve library data and settings, but do not bundle media; use a ZIP for portability. Optional Google Drive sync stores the portable backup in the app's private Drive app-data folder.
+
+On ZIP restore, Mimora checks the manifest and archived media sizes and hashes, stages files separately, and rejects missing or damaged archived media before applying the library data. Older JSON snapshots can also be restored, but their local file paths may not exist on another device. A malformed or incompatible backup can fail to restore; keep a known-good ZIP and re-import missing files when needed. Provider bookmarks remain dependent on their remote URLs.
 
 ## Download and help
 

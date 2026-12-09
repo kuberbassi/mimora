@@ -203,7 +203,7 @@ export default function App() {
               transition={{ duration: 0.55, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
               className="mx-auto mt-6 max-w-4xl text-[clamp(2rem,9.5vw,3rem)] font-bold tracking-[-0.045em] leading-[1.02] text-white sm:text-7xl sm:leading-[0.96] lg:text-[5.5rem]"
             >
-              All your GIFs.
+              All your reactions.
               <br />
               <span className="bg-gradient-to-r from-violet-200 via-fuchsia-200 to-indigo-200 bg-clip-text text-transparent">
                 One hotkey away.
@@ -216,7 +216,7 @@ export default function App() {
               transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
               className="mx-auto mt-5 max-w-xl text-sm sm:text-base text-white/60"
             >
-              Local-first GIF library and Quick Picker for Windows 11.
+              A local-first reaction library for Windows 11, with a global hotkey picker, app-aware sharing, and portable backups.
             </motion.p>
 
             {/* Primary Download & GitHub CTAs */}
@@ -264,7 +264,7 @@ export default function App() {
               <span aria-hidden="true" className="hidden sm:inline">|</span>
               <span>SQLite Local Vault</span>
               <span aria-hidden="true" className="hidden sm:inline">|</span>
-              <span>Zero-WebView Autostart</span>
+              <span>Optional Tray Startup</span>
             </motion.div>
           </section>
 
@@ -295,9 +295,9 @@ export default function App() {
 
                 <div className="space-y-2">
                   {[
-                    { app: "Discord", format: "Native .gif Link", badge: "Embed" },
-                    { app: "WhatsApp / Telegram", format: "Looping .mp4", badge: "FFmpeg" },
-                    { app: "Windows / Browsers", format: "Raw .gif File", badge: "Clipboard" },
+                    { app: "Discord", format: "Link when available", badge: "Smart" },
+                    { app: "WhatsApp / Telegram", format: "MP4 attachment", badge: "FFmpeg" },
+                    { app: "Other apps", format: "Media file or link", badge: "Clipboard" },
                   ].map((row) => (
                     <div
                       key={row.app}
@@ -325,7 +325,7 @@ export default function App() {
                 className="liquid-surface rounded-3xl p-6 space-y-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-white">15 Instant Moods</span>
+                  <span className="text-sm font-semibold text-white">15 Moods</span>
                   <span className="rounded-full liquid-bar px-2.5 py-0.5 text-[10px] text-violet-200">
                     Offline Tokenizer
                   </span>
@@ -347,7 +347,7 @@ export default function App() {
                 </div>
               </motion.div>
 
-              {/* Silent Tray Engine Visual */}
+              {/* Picker lifecycle */}
               <motion.div
                 initial={{ opacity: 0, y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -356,27 +356,12 @@ export default function App() {
                 className="liquid-surface rounded-3xl p-6 space-y-4"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-white">Zero-WebView Tray</span>
+                  <span className="text-sm font-semibold text-white">Ready when you need it</span>
                   <Cpu size={16} weight="duotone" className="text-violet-300" />
                 </div>
-
-                <div className="grid grid-cols-3 gap-2.5">
-                  {[
-                    { k: "Tray RAM", v: "~8.6 MB" },
-                    { k: "WebViews Idle", v: "0" },
-                    { k: "Search Engine", v: "SQLite FTS5" },
-                  ].map((stat) => (
-                    <div
-                      key={stat.k}
-                      className="rounded-2xl liquid-card px-3.5 py-3 text-center space-y-1"
-                    >
-                      <div className="text-base font-bold tracking-tight text-white">
-                        {stat.v}
-                      </div>
-                      <div className="text-[10px] font-medium text-white/50">{stat.k}</div>
-                    </div>
-                  ))}
-                </div>
+                <p className="text-sm leading-relaxed text-white/60">
+                  The picker opens on demand and can reuse a recently hidden window. When idle, Mimora reduces WebView resource use and eventually closes it. Optional startup keeps the app in the tray.
+                </p>
               </motion.div>
 
               {/* Quick Controls Grid */}
@@ -420,6 +405,19 @@ export default function App() {
                   ))}
                 </div>
               </motion.div>
+            </div>
+          </section>
+
+          <section className="mx-auto max-w-6xl px-5 pb-20">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="liquid-surface rounded-3xl p-6 space-y-3">
+                <h2 className="text-lg font-semibold text-white">Your library, backed up</h2>
+                <p className="text-sm leading-relaxed text-white/60">Organize imported GIFs, videos, images, and links with tags and collections. Export a portable ZIP with available media and library data, or optionally sync it to Google Drive. Restore validates archived media; missing files are reported when exporting.</p>
+              </div>
+              <div className="liquid-surface rounded-3xl p-6 space-y-3">
+                <h2 className="text-lg font-semibold text-white">Discover with KLIPY</h2>
+                <p className="text-sm leading-relaxed text-white/60">Search KLIPY online and save favourites as local bookmarks to provider media. Remote previews and retrieval need a connection. For WhatsApp and Telegram, Mimora can prepare a temporary MP4 attachment, with a link fallback.</p>
+              </div>
             </div>
           </section>
 
