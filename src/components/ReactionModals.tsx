@@ -518,7 +518,7 @@ export function ImportUrlModal({
       <LiquidToggle
         checked={favorite}
         onChange={setFavorite}
-        label="Star to Favourites"
+        label="Add to Favourites"
         description="Adds imported reaction straight to Favourites"
       />
 

@@ -6,6 +6,11 @@ const mockSearch = vi.fn();
 const mockMatch = vi.fn().mockResolvedValue({});
 const mockStar = vi.fn();
 const mockSetFav = vi.fn().mockResolvedValue(true);
+const mockListen = vi.fn().mockResolvedValue(() => {});
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: (...args: unknown[]) => mockListen(...args),
+}));
 
 vi.mock("../api", () => ({
   searchKlipyGifs: (...args: unknown[]) => mockSearch(...args),
@@ -30,6 +35,18 @@ afterEach(() => {
 });
 
 describe("useKlipyDiscover", () => {
+  it("updates favourites when another library view changes them", async () => {
+    mockSearch.mockResolvedValue({ results: [SAMPLE_CLIP], hasMore: false });
+    mockMatch.mockResolvedValueOnce({ [SAMPLE_CLIP.downloadUrl]: "local-42" });
+    const { result } = renderHook(() => useKlipyDiscover({ enabled: true, query: "" }));
+    await waitFor(() => expect(result.current.isItemStarred(SAMPLE_CLIP.id)).toBe(true));
+    const refresh = mockListen.mock.calls.find(([event]) => event === "library-changed")?.[1];
+    expect(refresh).toBeTypeOf("function");
+    mockMatch.mockResolvedValueOnce({});
+    await act(async () => { await refresh(); });
+    expect(result.current.isItemStarred(SAMPLE_CLIP.id)).toBe(false);
+  });
+
   it("optimistically stars immediately before download finishes and handles rapid unstar", async () => {
     mockSearch.mockResolvedValue({ results: [SAMPLE_CLIP], hasMore: false });
 

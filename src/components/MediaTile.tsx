@@ -1,10 +1,11 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { Check, Copy, FilmStrip, Heart, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
+import { Check, Copy, FilmStrip, LinkSimple, MinusCircle, PencilSimple } from "@phosphor-icons/react";
 import { motion } from "motion/react";
 import { mediaUrl, prepareDragFile } from "../api";
 import type { GifItem } from "../types";
 import { VIBES } from "../types";
+import { FavoriteButton } from "./FavoriteButton";
 import { FlushableGifImg } from "./FlushableGifImg";
 import { VibeIcon } from "./VibeIcon";
 
@@ -266,24 +267,7 @@ export const MediaTile = memo(function MediaTile({
             </motion.button>
           )}
           {onToggleFavorite && (
-            <motion.button
-              type="button"
-              whileHover={{ scale: 1.14 }}
-              whileTap={{ scale: 0.85 }}
-              transition={{ type: "spring", stiffness: 500, damping: 24 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleFavorite(item);
-              }}
-              aria-label={item.isFavorite ? "Remove favourite" : "Favourite"}
-              className={`rounded-full p-1.5 border transition-colors ${
-                item.isFavorite
-                  ? "bg-rose-500 border-rose-300/60 text-white opacity-100 shadow-[0_0_12px_rgba(244,63,94,0.5)]"
-                  : "bg-black/65 border-white/15 text-white/80 hover:text-rose-300 opacity-0 group-hover:opacity-100"
-              }`}
-            >
-              <Heart size={13} weight={item.isFavorite ? "fill" : "bold"} />
-            </motion.button>
+            <FavoriteButton favorite={item.isFavorite} onToggle={() => onToggleFavorite(item)} />
           )}
         </div>
       </div>

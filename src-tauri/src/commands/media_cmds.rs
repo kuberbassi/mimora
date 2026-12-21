@@ -167,6 +167,7 @@ pub async fn import_from_url(
             trimmed,
             trimmed,
             &tags,
+            favorite.unwrap_or(false),
         )?;
         if let Some(u) = universe.as_deref().filter(|s| matches!(*s, "anime_cartoon" | "live_meme")) {
             let cur = state.db.get_gif(&gif_id)?;
@@ -384,7 +385,12 @@ pub async fn copy_and_use_gif(
         "file".to_string()
     };
 
-    let _ = state.db.record_usage(&gif_id);
+    if let Err(err) = state.db.record_usage(&gif_id) {
+        logger::warn(&format!("Failed to record reaction usage: {err}"));
+    } else {
+        state.schedule_auto_backup();
+        let _ = app.emit("library-changed", ());
+    }
     if is_picker {
         dispatch_paste_to_target(&app, &target, settings.auto_paste);
     }
@@ -454,6 +460,7 @@ pub async fn star_klipy_gif(
         &item.preview_url,
         &item.download_url,
         &item.tags,
+        true,
     )?;
     state.schedule_auto_backup();
     let _ = app.emit("library-changed", ());
@@ -486,6 +493,21 @@ pub async fn use_klipy_gif(
         clipboard_win::copy_text(&item.download_url)?;
         "link"
     };
+
+    let history = state.db.save_klipy_bookmark(
+        &item.id,
+        &item.title,
+        &item.preview_url,
+        &item.download_url,
+        &item.tags,
+        false,
+    ).and_then(|gif_id| state.db.record_usage(&gif_id));
+    if let Err(err) = history {
+        logger::warn(&format!("Failed to record KLIPY usage: {err}"));
+    } else {
+        state.schedule_auto_backup();
+        let _ = app.emit("library-changed", ());
+    }
 
     if from_p {
         dispatch_paste_to_target(&app, &target, settings.auto_paste);

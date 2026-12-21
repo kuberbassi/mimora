@@ -47,7 +47,7 @@ The picker is created hidden on first use and shown after its interface is ready
 
 ## Library, KLIPY and backups
 
-Mimora stores library metadata, tags, collections, favourites and settings in a local SQLite database. Imported GIFs, videos and images are managed as local media; links can be imported too. KLIPY Discover searches the external service, and starring a result saves a local metadata bookmark with provider URLs rather than a permanent copy of its media. Discover, remote previews and retrieval require a network connection. For WhatsApp and Telegram, Mimora can temporarily download a KLIPY GIF and convert it to MP4 for the clipboard; if preparation fails, it falls back to the link.
+Mimora stores library metadata, tags, collections, favourites and settings in a local SQLite database. Imported GIFs, videos and images are managed as local media; links can be imported too. KLIPY Discover searches the external service, and using or favouriting a result records it in Recent and saves a local metadata bookmark with provider URLs rather than a permanent copy of its media. Discover, remote previews and retrieval require a network connection. For WhatsApp and Telegram, Mimora can temporarily download a KLIPY GIF and convert it to MP4 for the clipboard; if preparation fails, it falls back to the link.
 
 Export a ZIP from Settings for a portable backup: it contains a JSON manifest and available local media, plus references for provider bookmarks. The export reports unavailable local files, which cannot be recovered from that archive. Local automatic JSON snapshots preserve library data and settings, but do not bundle media; use a ZIP for portability. Optional Google Drive sync stores the portable backup in the app's private Drive app-data folder.
 

@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, Globe, MagnifyingGlass, Star } from "@phosphor-icons/react";
-import { motion } from "motion/react";
+import { Check, Copy, Globe, MagnifyingGlass } from "@phosphor-icons/react";
 import { useKlipyGif } from "../api";
 import poweredByKlipy from "../assets/powered-by-klipy.svg";
 import { useKlipyDiscover } from "../hooks/useKlipyDiscover";
 import type { ExternalGifResult } from "../types";
+import { FavoriteButton } from "./FavoriteButton";
 import { FlushableGifImg } from "./FlushableGifImg";
 import { VirtualMediaGrid } from "./VirtualMediaGrid";
 
 interface DiscoverViewProps {
-  onStarred: (msg: string) => void;
+  onFavoriteToast: (msg: string) => void;
   onSyncComplete?: () => void;
   onToast: (msg: string) => void;
   onOpenSettings: () => void;
 }
 
 export function DiscoverView({
-  onStarred,
+  onFavoriteToast,
   onSyncComplete,
   onToast,
   onOpenSettings,
@@ -78,10 +78,10 @@ export function DiscoverView({
     }
   };
 
-  const handleToggleStar = (item: ExternalGifResult) => {
+  const handleToggleFavorite = (item: ExternalGifResult) => {
     const state = klipy.toggleStar(item);
-    onStarred(
-      state === "starred" ? `Starred "${item.title}" to Favourites` : "Removed from Favourites"
+    onFavoriteToast(
+      state === "starred" ? `Added "${item.title}" to Favourites` : "Removed from Favourites"
     );
   };
 
@@ -103,7 +103,7 @@ export function DiscoverView({
         </div>
 
         <div className="flex items-center gap-2.5">
-          <span className="text-[11px] text-white/45">Click to copy • Star to save</span>
+          <span className="text-[11px] text-white/45">Click to copy • Heart to save</span>
           <span className="inline-flex items-center rounded-full liquid-bar px-3 py-1.5">
             <img src={poweredByKlipy} alt="Powered by KLIPY" className="block h-3.5 w-auto" />
           </span>
@@ -157,24 +157,11 @@ export function DiscoverView({
                   className="h-full w-full object-cover"
                 />
 
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.15, rotate: isStarred ? 0 : 12 }}
-                  whileTap={{ scale: 0.85 }}
-                  transition={{ type: "spring", stiffness: 520, damping: 22 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggleStar(item);
-                  }}
-                  aria-label={isStarred ? "Remove from Favourites" : "Star to Favourites"}
-                  className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-all duration-200 ${
-                    isStarred
-                      ? "bg-amber-400 border-amber-200/80 text-black opacity-100 shadow-[0_0_16px_rgba(251,191,36,0.55)]"
-                      : "bg-black/60 border-white/15 text-amber-300/85 hover:text-amber-300 hover:bg-black/80 hover:border-amber-300/50 hover:shadow-[0_0_12px_rgba(251,191,36,0.3)] opacity-0 group-hover:opacity-100"
-                  }`}
-                >
-                  <Star size={14} weight={isStarred ? "fill" : "bold"} />
-                </motion.button>
+                <FavoriteButton
+                  favorite={isStarred}
+                  onToggle={() => handleToggleFavorite(item)}
+                  className="absolute top-2 right-2 z-10"
+                />
 
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2.5 pt-7 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
                   <div className="flex items-center justify-between gap-2">

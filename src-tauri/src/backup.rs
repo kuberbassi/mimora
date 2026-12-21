@@ -29,6 +29,8 @@ pub struct BackupGifRow {
     pub primary_vibe: String,
     pub use_count: i64,
     pub last_used_at: Option<String>,
+    #[serde(default)]
+    pub last_activity_at: Option<String>,
     pub created_at: String,
     pub source_type: String,
     pub source_provider: Option<String>,
@@ -125,7 +127,8 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
                     g.last_used_at, g.created_at, g.source_type, g.source_provider,
                     g.source_url, g.source_id, g.share_url,
                     CASE WHEN f.gif_id IS NOT NULL THEN 1 ELSE 0 END,
-                    CASE WHEN g.preview_path LIKE 'http%' THEN g.preview_path ELSE NULL END
+                    CASE WHEN g.preview_path LIKE 'http%' THEN g.preview_path ELSE NULL END,
+                    g.last_activity_at
              FROM gifs g LEFT JOIN favorites f ON f.gif_id = g.id",
         )
         .map_err(|e| e.to_string())?;
@@ -169,6 +172,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
                 r.get::<_, Option<String>>(17)?,
                 r.get::<_, i64>(18)? == 1,
                 r.get::<_, Option<String>>(19)?,
+                r.get::<_, Option<String>>(20)?,
             ))
         })
         .map_err(|e| e.to_string())?;
@@ -204,6 +208,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
             primary_vibe: row.9,
             use_count: row.10,
             last_used_at: row.11,
+            last_activity_at: row.20,
             created_at: row.12,
             source_type: row.13,
             source_provider: row.14,
@@ -260,7 +265,7 @@ pub fn build_manifest(db: &Database, include_archive_paths: bool) -> Result<Back
     }
 
     Ok(BackupManifest {
-        version: 2,
+        version: 3,
         exported_at: Utc::now().to_rfc3339(),
         settings,
         gifs,
@@ -670,6 +675,18 @@ pub fn restore_manifest_into_db(db: &Database, manifest: &BackupManifest) -> Res
             )
             .map_err(|e| e.to_string())?;
         }
+        // Restoring a favourite fires the activity trigger. Restore the actual
+        // saved history, including an explicitly cleared history in v3 backups.
+        let activity = if manifest.version < 3 {
+            g.last_used_at.as_deref().or_else(|| g.is_favorite.then_some(g.created_at.as_str()))
+        } else {
+            g.last_activity_at.as_deref()
+        };
+        tx.execute(
+            "UPDATE gifs SET last_activity_at = ?1 WHERE id = ?2",
+            params![activity, g.id],
+        )
+        .map_err(|e| e.to_string())?;
         for t in &g.tags {
             let clean = t.trim().to_lowercase();
             if !clean.is_empty() {

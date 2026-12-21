@@ -320,7 +320,7 @@ export function TriageView({ items, onUpdated, onConfirmGeneral, onToast }: Tria
             {/* Category + Favourite */}
             <div>
               <span className="mb-2 block px-0.5 text-[11px] font-medium text-white/65">
-                Category &amp; Star
+                Category &amp; Favourite
               </span>
               <div className="flex flex-wrap gap-2">
                 <button

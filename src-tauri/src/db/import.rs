@@ -308,11 +308,13 @@ impl Database {
         preview_url: &str,
         download_url: &str,
         extra_tags: &[String],
+        favorite: bool,
     ) -> Result<String, String> {
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
 
-        let existing_id: Option<String> = conn
+        let existing_id: Option<String> = tx
             .query_row(
                 "SELECT id FROM gifs
                  WHERE source_url = ?1 OR share_url = ?1 OR (source_provider = 'klipy' AND source_id = ?2)
@@ -324,11 +326,14 @@ impl Database {
             .map_err(|e| e.to_string())?;
 
         if let Some(eid) = existing_id {
-            conn.execute(
-                "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
-                params![eid, now],
-            )
-            .map_err(|e| e.to_string())?;
+            if favorite {
+                tx.execute(
+                    "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+                    params![eid, now],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
             return Ok(eid);
         }
 
@@ -356,7 +361,7 @@ impl Database {
         let bookmark_hash = format!("klipy:{ext_id}");
         let classified = classify_custom_media(&filename, Some(title), None, None, extra_tags);
 
-        conn.execute(
+        tx.execute(
             "INSERT INTO gifs (
                 id, title, filename, local_path, mime_type, file_size, content_hash, phash, universe,
                 primary_vibe, created_at, source_type, source_provider, source_url, source_id,
@@ -379,16 +384,19 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
-        conn.execute(
-            "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
-            params![id, now],
-        )
-        .map_err(|e| e.to_string())?;
+        if favorite {
+            tx.execute(
+                "INSERT OR IGNORE INTO favorites (gif_id, created_at) VALUES (?1, ?2)",
+                params![id, now],
+            )
+            .map_err(|e| e.to_string())?;
+        }
 
         for tag in classified.auto_tags {
-            attach_tag(&conn, &id, &tag)?;
+            attach_tag(&tx, &id, &tag)?;
         }
-        sync_fts_row(&conn, &id)?;
+        sync_fts_row(&tx, &id)?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(id)
     }
 }

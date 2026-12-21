@@ -311,9 +311,15 @@ export function App() {
         }
       }, 700);
     });
+    const unlistenLibrary = listen("library-changed", () => {
+      if (sectionRef.current !== "discover" && sectionRef.current !== "settings") {
+        refreshLibraryRef.current(false);
+      }
+    });
     return () => {
       if (batchTimer !== null) window.clearTimeout(batchTimer);
       unlisten.then((fn) => fn());
+      unlistenLibrary.then((fn) => fn());
     };
   }, []);
 
@@ -749,7 +755,7 @@ export function App() {
       badge: triageBadgeCount > 0 ? triageBadgeCount : undefined,
     },
     { id: "favorites", label: "Favourites", icon: <Heart size={16} weight="duotone" /> },
-    { id: "recent", label: "Recently Used", icon: <Clock size={16} weight="duotone" /> },
+    { id: "recent", label: "Recent", icon: <Clock size={16} weight="duotone" /> },
     { id: "collections", label: "Collections", icon: <Stack size={16} weight="duotone" /> },
     { id: "discover", label: "Discover", icon: <Globe size={16} weight="duotone" /> },
     {
@@ -1066,7 +1072,7 @@ export function App() {
             {section === "recent" && (
               <div className="mb-3 flex items-center justify-between shrink-0 px-1">
                 <span className="text-xs font-medium text-white/55">
-                  {gifs.length} recently used
+                  {gifs.length} recent reactions
                 </span>
                 {gifs.length > 0 && (
                   <button
@@ -1117,7 +1123,7 @@ export function App() {
             ) : section === "discover" ? (
               <ErrorBoundary key="discover" fallbackTitle="Discover view hit an error">
                 <DiscoverView
-                  onStarred={(msg) => showToast(msg)}
+                  onFavoriteToast={(msg) => showToast(msg)}
                   onSyncComplete={() => {
                     refreshCounts();
                     refreshBackupInfo();

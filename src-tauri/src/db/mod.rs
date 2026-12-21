@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const LOGIC_VERSION: &str = "8";
-const CURRENT_SCHEMA_VERSION: i64 = 2;
+const CURRENT_SCHEMA_VERSION: i64 = 3;
 pub(super) const SIDECAR: &str = "mimora-sources.json";
 pub(super) const TAG_SEP: char = '\u{1f}';
 
@@ -503,8 +503,28 @@ fn run_migrations(conn: &Connection) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
         rebuild_fts_all(conn)?;
-        conn.execute_batch(&format!("PRAGMA user_version = {CURRENT_SCHEMA_VERSION};"))
+        conn.execute_batch("PRAGMA user_version = 2;")
             .map_err(|e| e.to_string())?;
+    }
+
+    if user_ver < 3 {
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+        add_column_if_missing(&tx, "gifs", "last_activity_at", "TEXT")?;
+        tx.execute_batch(
+            "UPDATE gifs SET last_activity_at = NULLIF(MAX(
+                 COALESCE(last_used_at, ''),
+                 COALESCE((SELECT created_at FROM favorites WHERE gif_id = gifs.id), '')
+             ), '');
+             CREATE INDEX IF NOT EXISTS idx_gifs_last_activity ON gifs(last_activity_at);
+             CREATE TRIGGER IF NOT EXISTS favorite_activity AFTER INSERT ON favorites
+             BEGIN
+                 UPDATE gifs SET last_activity_at = NEW.created_at WHERE id = NEW.gif_id;
+             END;",
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute_batch(&format!("PRAGMA user_version = {CURRENT_SCHEMA_VERSION};"))
+            .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
     }
 
     Ok(())
@@ -840,6 +860,91 @@ mod tests {
     }
 
     #[test]
+    fn recent_includes_klipy_uses_and_favorites_without_duplicate_bookmarks() {
+        let tmp = env::temp_dir().join(format!("mimora_history_test_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let local = tmp.join("local.gif");
+        fs::write(&local, b"GIF89a_local").unwrap();
+        let (local_id, _) = db.import_single_file(&local, false, None, None, None, &[]).unwrap();
+        db.record_usage(&local_id).unwrap();
+
+        let save = |favorite| db.save_klipy_bookmark(
+            "klipy-usage", "Wave", "https://cdn.klipy.com/wave-preview.gif",
+            "https://cdn.klipy.com/wave.gif", &[], favorite,
+        ).unwrap();
+        let remote_id = save(false);
+        db.record_usage(&remote_id).unwrap();
+        assert!(!db.get_gif(&remote_id).unwrap().is_favorite);
+        assert_eq!(save(true), remote_id);
+        assert_eq!(save(false), remote_id);
+        assert!(db.get_gif(&remote_id).unwrap().is_favorite);
+        assert_eq!(db.get_gif(&remote_id).unwrap().use_count, 1);
+
+        let liked_id = db.save_klipy_bookmark(
+            "klipy-like", "Smile", "https://cdn.klipy.com/smile-preview.gif",
+            "https://cdn.klipy.com/smile.gif", &[], true,
+        ).unwrap();
+        assert_eq!(db.get_gif(&liked_id).unwrap().use_count, 0);
+        assert!(db.get_gif(&liked_id).unwrap().last_used_at.is_none());
+        let recent = GifQuery { recent_only: true, ..Default::default() };
+        let items = db.list_gifs(&recent).unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].id, liked_id);
+        db.record_usage(&remote_id).unwrap();
+        assert_eq!(db.list_gifs(&recent).unwrap()[0].id, remote_id);
+
+        db.set_favorite(&remote_id, false).unwrap();
+        assert_eq!(db.list_gifs(&recent).unwrap().len(), 3);
+        assert_eq!(db.total_count().unwrap(), 3);
+        let manifest = crate::backup::build_manifest(&db, false).unwrap();
+        crate::backup::restore_manifest_into_db(&db, &manifest).unwrap();
+        assert_eq!(db.list_gifs(&recent).unwrap()[0].id, remote_id);
+
+        db.clear_recent_history().unwrap();
+        assert!(db.list_gifs(&recent).unwrap().is_empty());
+        assert!(db.get_gif(&liked_id).unwrap().is_favorite);
+        let cleared = crate::backup::build_manifest(&db, false).unwrap();
+        crate::backup::restore_manifest_into_db(&db, &cleared).unwrap();
+        assert!(db.list_gifs(&recent).unwrap().is_empty());
+
+        drop(db);
+        let reopened = Database::init(&tmp).unwrap();
+        assert!(reopened.list_gifs(&recent).unwrap().is_empty());
+        drop(reopened);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn activity_migration_recovers_existing_favorites_and_uses() {
+        let tmp = env::temp_dir().join(format!("mimora_history_migration_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let db = Database::init(&tmp).unwrap();
+        let id = db.save_klipy_bookmark(
+            "old-klipy", "Old favourite", "https://cdn.klipy.com/old.gif",
+            "https://cdn.klipy.com/old.gif", &[], true,
+        ).unwrap();
+        let local = tmp.join("local.gif");
+        fs::write(&local, b"GIF89a_local").unwrap();
+        let (local_id, _) = db.import_single_file(&local, false, None, None, None, &[]).unwrap();
+        db.record_usage(&local_id).unwrap();
+        db.writer.lock().unwrap().execute_batch(
+            "DROP TRIGGER favorite_activity;
+             DROP INDEX idx_gifs_last_activity;
+             ALTER TABLE gifs DROP COLUMN last_activity_at;
+             PRAGMA user_version = 2;"
+        ).unwrap();
+        drop(db);
+        let reopened = Database::init(&tmp).unwrap();
+        let recent = reopened.list_gifs(&GifQuery { recent_only: true, ..Default::default() }).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert!(recent.iter().any(|item| item.id == id));
+        assert!(recent.iter().any(|item| item.id == local_id));
+        drop(reopened);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn klipy_bookmark_stays_out_of_local_library_and_survives_zip_backup() {
         let tmp = env::temp_dir().join(format!("mimora_bookmark_test_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&tmp).unwrap();
@@ -852,6 +957,7 @@ mod tests {
                 "https://static.klipy.com/preview/pasan.gif",
                 "https://static.klipy.com/hd/pasan.gif",
                 &["bocchi".to_string()],
+                true,
             )
             .unwrap();
 

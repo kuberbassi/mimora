@@ -32,7 +32,6 @@ import {
   SmileyWink,
   SquaresFour,
   Stack,
-  Star,
   Tag,
   VideoCamera,
   X,
@@ -415,7 +414,7 @@ export function ProductMockups() {
                     { id: "local", label: "Local", icon: HardDrives },
                     { id: "triage", label: "Triage", icon: Queue, badge: "677", onClick: () => setTab("triage") },
                     { id: "favorites", label: "Favourites", icon: Heart },
-                    { id: "recent", label: "Recently Used", icon: Clock },
+                    { id: "recent", label: "Recent", icon: Clock },
                     { id: "collections", label: "Collections", icon: Stack },
                     { id: "discover", label: "Discover", icon: Globe, onClick: () => setTab("discover") },
                     { id: "settings", label: "Settings", icon: GearSix },
@@ -839,7 +838,7 @@ export function ProductMockups() {
                 </div>
               </div>
               <div className="flex items-center gap-2.5">
-                <span className="text-[11px] text-white/45">Click to copy · Star to save</span>
+                <span className="text-[11px] text-white/45">Click to copy · Heart to save</span>
                 <span className="inline-flex items-center rounded-full liquid-bar px-3 py-1">
                   <a href="https://klipy.com" target="_blank" rel="noopener noreferrer" aria-label="Powered by KLIPY, visit KLIPY" className="inline-flex items-center">
                     <img src={poweredByKlipy} alt="Powered by KLIPY" className="h-3.5 w-auto" />
@@ -865,14 +864,14 @@ export function ProductMockups() {
                         e.stopPropagation();
                         setKlipyStarred((prev) => ({ ...prev, [clip.id]: !prev[clip.id] }));
                       }}
-                      aria-label={`Star ${clip.title}`}
+                      aria-label={`${isStarred ? "Remove favourite" : "Add to favourites"} ${clip.title}`}
                       className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-all ${
                         isStarred
-                          ? "bg-amber-400 border-amber-200/80 text-black opacity-100"
-                          : "bg-black/60 border-white/15 text-amber-300/85 opacity-0 group-hover:opacity-100"
+                          ? "bg-rose-500 border-rose-300/60 text-white opacity-100 shadow-[0_0_12px_rgba(244,63,94,0.5)]"
+                          : "bg-black/65 border-white/15 text-white/80 hover:text-rose-300 opacity-0 group-hover:opacity-100"
                       }`}
                     >
-                      <Star size={12} weight={isStarred ? "fill" : "bold"} />
+                      <Heart size={12} weight={isStarred ? "fill" : "bold"} />
                     </button>
 
                     <div className="relative z-10 flex h-full flex-col justify-between p-2.5">

@@ -50,7 +50,7 @@ impl Database {
             conds.push("f.gif_id IS NOT NULL");
         }
         if q.recent_only {
-            conds.push("g.last_used_at IS NOT NULL");
+            conds.push("g.last_activity_at IS NOT NULL");
         }
         if let Some(u) = q.universe.filter(|u| !u.is_empty() && *u != "all") {
             conds.push("g.universe = ?");
@@ -65,7 +65,7 @@ impl Database {
             sql.push_str(&conds.join(" AND "));
         }
         sql.push_str(if q.recent_only {
-            " ORDER BY g.last_used_at DESC, g.rowid DESC"
+            " ORDER BY g.last_activity_at DESC, g.rowid DESC"
         } else if q.favorites_only {
             " ORDER BY f.created_at DESC, g.created_at DESC, g.rowid DESC"
         } else if q.collection_id.is_some_and(|c| !c.is_empty()) {
@@ -336,7 +336,7 @@ impl Database {
     pub fn record_usage(&self, gif_id: &str) -> Result<(), String> {
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "UPDATE gifs SET use_count = use_count + 1, last_used_at = ?1 WHERE id = ?2",
+            "UPDATE gifs SET use_count = use_count + 1, last_used_at = ?1, last_activity_at = ?1 WHERE id = ?2",
             params![Utc::now().to_rfc3339(), gif_id],
         )
         .map_err(|e| e.to_string())?;
@@ -346,7 +346,8 @@ impl Database {
     pub fn clear_recent_history(&self) -> Result<(), String> {
         let conn = self.writer.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "UPDATE gifs SET last_used_at = NULL, use_count = 0 WHERE last_used_at IS NOT NULL OR use_count > 0",
+            "UPDATE gifs SET last_activity_at = NULL, last_used_at = NULL, use_count = 0
+             WHERE last_activity_at IS NOT NULL OR last_used_at IS NOT NULL OR use_count > 0",
             [],
         )
         .map_err(|e| e.to_string())?;

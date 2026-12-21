@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   matchOwnedUrls,
   searchKlipyGifs,
@@ -52,6 +53,7 @@ export function useKlipyDiscover({
   const hasMoreRef = useRef(hasMore);
   hasMoreRef.current = hasMore;
   const requestSeqRef = useRef(0);
+  const matchSeqRef = useRef(0);
 
   useEffect(() => {
     if (query === debouncedQueryRef.current) return;
@@ -97,27 +99,6 @@ export function useKlipyDiscover({
         }
         hasMoreRef.current = nextHasMore;
         setHasMore(nextHasMore);
-        const urls = res.results.map((r) => r.downloadUrl);
-        if (urls.length > 0) {
-          matchOwnedUrls(urls)
-            .then((matches) => {
-              if (cancelled || seq !== requestSeqRef.current) return;
-              setStarredMap((prev) => {
-                const next = { ...prev };
-                for (const item of res.results) {
-                  const matchedId = matches[item.downloadUrl];
-                  if (matchedId) {
-                    next[item.id] = matchedId;
-                    knownGifIdRef.current[item.id] = matchedId;
-                  } else if (desiredRef.current[item.id] !== true) {
-                    delete next[item.id];
-                  }
-                }
-                return next;
-              });
-            })
-            .catch(() => {});
-        }
       } catch (e) {
         if (!cancelled && seq === requestSeqRef.current) {
           setError(String(e));
@@ -136,6 +117,41 @@ export function useKlipyDiscover({
     };
   }, [enabled, debouncedQuery, page]);
 
+  useEffect(() => {
+    if (!enabled || results.length === 0) return;
+    let cancelled = false;
+    const refreshMatches = async () => {
+      const seq = ++matchSeqRef.current;
+      try {
+        const matches = await matchOwnedUrls(results.map((item) => item.downloadUrl));
+        if (cancelled || seq !== matchSeqRef.current) return;
+        setStarredMap((prev) => {
+          const next = { ...prev };
+          for (const item of results) {
+            if (queueRef.current.has(item.id)) continue;
+            const matchedId = matches[item.downloadUrl];
+            if (matchedId) {
+              next[item.id] = matchedId;
+              knownGifIdRef.current[item.id] = matchedId;
+            } else {
+              delete next[item.id];
+              delete knownGifIdRef.current[item.id];
+            }
+          }
+          return next;
+        });
+      } catch {
+        // A failed match leaves the last known favourite state intact.
+      }
+    };
+    void refreshMatches();
+    const unlisten = listen("library-changed", refreshMatches);
+    return () => {
+      cancelled = true;
+      unlisten.then((fn) => fn()).catch(() => {});
+    };
+  }, [enabled, results]);
+
   const isItemStarred = useCallback(
     (id: string): boolean => {
       if (id in optimisticStarred) return optimisticStarred[id];
@@ -148,6 +164,7 @@ export function useKlipyDiscover({
     (item: ExternalGifResult): "starred" | "removed" => {
       const current = desiredRef.current[item.id] ?? Boolean(starredMapRef.current[item.id]);
       const nextDesired = !current;
+      ++matchSeqRef.current;
       desiredRef.current[item.id] = nextDesired;
       setOptimisticStarred((prev) => ({ ...prev, [item.id]: nextDesired }));
 

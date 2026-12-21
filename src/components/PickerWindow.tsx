@@ -10,7 +10,6 @@ import {
   Heart,
   MagnifyingGlass,
   SquaresFour,
-  Star,
   Trash,
   VideoCamera,
   X,
@@ -35,6 +34,7 @@ import type {
   UniverseId,
   VibeId,
 } from "../types";
+import { FavoriteButton } from "./FavoriteButton";
 import { FlushableGifImg } from "./FlushableGifImg";
 import { MediaTile } from "./MediaTile";
 import { MoodFilterBar } from "./MoodFilterBar";
@@ -383,7 +383,7 @@ export function PickerWindow() {
               scope === "discover"
                 ? "Search KLIPY"
                 : scope === "recent"
-                  ? "Filter recently used..."
+                  ? "Filter recent activity..."
                   : "Search reactions, anime, or moods (Tab to switch scope)..."
             }
             className="w-full bg-transparent text-sm text-white placeholder:text-white/40 focus:outline-none"
@@ -535,23 +535,11 @@ export function PickerWindow() {
                       decoding="async"
                       className="h-full w-full object-cover"
                     />
-                    <motion.button
-                      type="button"
-                      whileHover={{ scale: 1.15 }}
-                      whileTap={{ scale: 0.85 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        klipy.toggleStar(item);
-                      }}
-                      aria-label={isStarred ? "Unstar" : "Star"}
-                      className={`absolute top-2 right-2 z-10 rounded-full p-1.5 border backdrop-blur-md transition-colors ${
-                        isStarred
-                          ? "bg-amber-400 border-amber-200/80 text-black opacity-100"
-                          : "bg-black/60 border-white/15 text-amber-300/85 opacity-0 group-hover:opacity-100"
-                      }`}
-                    >
-                      <Star size={12} weight={isStarred ? "fill" : "bold"} />
-                    </motion.button>
+                    <FavoriteButton
+                      favorite={isStarred}
+                      onToggle={() => klipy.toggleStar(item)}
+                      className="absolute top-2 right-2 z-10"
+                    />
                     {isCopied && (
                       <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-violet-600/35">
                         <Check size={18} weight="bold" className="text-white" />
