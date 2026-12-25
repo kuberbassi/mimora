@@ -10,7 +10,7 @@ import {
 } from "../api";
 import type { UpdateInfo, UpdateProgress } from "../types";
 
-export function useUpdater(onToast: (msg: string) => void, autoUpdateEnabled = false) {
+export function useUpdater(onToast: (msg: string) => void, autoUpdateEnabled = true) {
   const [appVersion, setAppVersion] = useState("0.1.0");
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);

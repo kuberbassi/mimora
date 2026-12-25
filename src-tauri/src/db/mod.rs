@@ -97,7 +97,7 @@ pub struct AppSettings {
     pub always_animate_grid: bool,
     #[serde(default = "default_true")]
     pub auto_update_check: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub launch_at_startup: bool,
 }
 
@@ -110,7 +110,7 @@ impl Default for AppSettings {
             paste_mode: "smart".to_string(),
             always_animate_grid: true,
             auto_update_check: true,
-            launch_at_startup: false,
+            launch_at_startup: true,
         }
     }
 }

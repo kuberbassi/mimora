@@ -123,7 +123,7 @@ export function App() {
     pasteMode: "smart",
     alwaysAnimateGrid: true,
     autoUpdateCheck: true,
-    launchAtStartup: false,
+    launchAtStartup: true,
   });
   const [backupInfo, setBackupInfo] = useState<BackupInfo | null>(null);
   const [gdriveStatus, setGdriveStatus] = useState<GoogleDriveStatus | null>(null);

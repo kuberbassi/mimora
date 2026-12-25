@@ -903,7 +903,7 @@ mod tests {
         assert!(legacy_settings.auto_paste);
         assert!(legacy_settings.always_animate_grid);
         assert!(legacy_settings.auto_update_check);
-        assert!(!legacy_settings.launch_at_startup);
+        assert!(legacy_settings.launch_at_startup);
 
         // Resilient ZIP backup succeeds even when some local files are missing on disk
         let missing_src = tmp.join("vanished.gif");

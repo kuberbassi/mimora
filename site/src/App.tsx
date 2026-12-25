@@ -172,7 +172,7 @@ export default function App() {
               </a>
               <a
                 href={release.setupUrl}
-                aria-label={`Download Mimora for Windows 11, version ${release.version}`}
+                aria-label={release.version ? `Download Mimora for Windows 11, version ${release.version}` : "Download latest Mimora for Windows 11"}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-full liquid-pill-active text-xs font-semibold text-white sm:h-auto sm:w-auto sm:gap-2 sm:px-3.5 sm:py-1.5"
               >
                 <Windows11Icon size={13} />
@@ -194,7 +194,7 @@ export default function App() {
               <Windows11Icon size={12} className="text-violet-300" />
               <span>Windows 11</span>
               <span aria-hidden="true" className="text-white/30">|</span>
-              <span>v{release.version}</span>
+              <span>{release.version ? `v${release.version}` : "Latest"}</span>
             </motion.div>
 
             <motion.h1
@@ -233,7 +233,7 @@ export default function App() {
                 <Windows11Icon size={16} className="shrink-0" />
                 <span>Download for Windows 11</span>
                 <span className="hidden rounded-full bg-black/25 px-2 py-0.5 text-[11px] font-medium text-violet-100 sm:inline-flex">
-                  v{release.version} | {release.setupSizeLabel}
+                  {release.version ? `v${release.version} | ${release.setupSizeLabel}` : release.setupSizeLabel}
                 </span>
               </a>
 
@@ -439,7 +439,7 @@ export default function App() {
                   className="inline-flex items-center gap-2.5 rounded-full liquid-pill-active px-6 py-3 text-sm font-semibold text-white"
                 >
                   <Windows11Icon size={16} />
-                  <span>Download Mimora v{release.version}</span>
+                  <span>{release.version ? `Download Mimora v${release.version}` : "Download latest Mimora"}</span>
                 </a>
                 <a
                   href={release.msiUrl}

@@ -513,7 +513,7 @@ export function SettingsView({
                 {updateProgress.stage === "verifying"
                   ? "Verifying installer signature..."
                   : updateProgress.stage === "launching"
-                    ? "Launching passive installer and restarting Mimora..."
+                    ? "Installing update silently and restarting Mimora..."
                     : updateProgress.totalBytes > 0
                       ? `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB / ${(updateProgress.totalBytes / 1048576).toFixed(1)} MB (${updateProgress.percent}%)`
                       : `${(updateProgress.downloadedBytes / 1048576).toFixed(1)} MB downloaded...`}

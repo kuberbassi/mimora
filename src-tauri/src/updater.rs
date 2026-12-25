@@ -112,7 +112,9 @@ fn select_installer_asset(
         None
     };
 
-    pick(&|n| n.ends_with("-setup.exe"))
+    // Standard name: Mimora-<version>-windows-x64-setup.exe; fall back to legacy names.
+    pick(&|n| n.ends_with("-windows-x64-setup.exe"))
+        .or_else(|| pick(&|n| n.ends_with("-setup.exe")))
         .or_else(|| pick(&|n| n.ends_with(".exe")))
         .or_else(|| pick(&|n| n.ends_with(".msi")))
 }
@@ -350,6 +352,8 @@ pub async fn download_installer(
     Ok(dest)
 }
 
+const INSTALLER_ARGS: [&str; 3] = ["/S", "/UPDATE", "/R"];
+
 pub fn spawn_installer(installer_path: &Path) -> Result<(), String> {
     let lower = installer_path.to_string_lossy().to_lowercase();
     if lower.ends_with(".msi") {
@@ -358,9 +362,9 @@ pub fn spawn_installer(installer_path: &Path) -> Result<(), String> {
             .spawn()
             .map_err(|e| format!("Failed to launch MSI installer: {e}"))?;
     } else {
-        // Tauri's NSIS script preserves AppData/shortcuts via /UPDATE, runs passive progress (/P), and relaunches (/R).
+        // Tauri's NSIS script: /S silent (per-user install, no UAC), /UPDATE preserves data, /R relaunches.
         Command::new(installer_path)
-            .args(["/P", "/UPDATE", "/R"])
+            .args(INSTALLER_ARGS)
             .spawn()
             .map_err(|e| format!("Failed to launch setup installer: {e}"))?;
     }
@@ -408,6 +412,46 @@ mod tests {
         assert_eq!(picked.0, "Mimora_0.2.0_x64-setup.exe");
         assert_eq!(picked.2, 4_200_000);
         assert_eq!(picked.3.as_deref(), Some("abcdef123456"));
+    }
+
+    #[test]
+    fn installer_selection_prefers_standard_windows_x64_name() {
+        let assets = vec![
+            json!({
+                "name": "Mimora-1.0.5-windows-x64.msi",
+                "browser_download_url": "https://github.com/kuberbassi/mimora/releases/download/v1.0.5/Mimora-1.0.5-windows-x64.msi",
+                "size": 1
+            }),
+            json!({
+                "name": "Mimora_1.0.5_x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/mimora/releases/download/v1.0.5/Mimora_1.0.5_x64-setup.exe",
+                "size": 2
+            }),
+            json!({
+                "name": "Mimora-1.0.5-windows-x64-setup.exe",
+                "browser_download_url": "https://github.com/kuberbassi/mimora/releases/download/v1.0.5/Mimora-1.0.5-windows-x64-setup.exe",
+                "size": 3,
+                "digest": "sha256:aa"
+            }),
+        ];
+        let picked = select_installer_asset(&assets).unwrap();
+        assert_eq!(picked.0, "Mimora-1.0.5-windows-x64-setup.exe");
+        assert_eq!(picked.3.as_deref(), Some("aa"));
+    }
+
+    #[test]
+    fn installer_selection_falls_back_to_msi() {
+        let assets = vec![json!({
+            "name": "Mimora-1.0.5-windows-x64.msi",
+            "browser_download_url": "https://github.com/kuberbassi/mimora/releases/download/v1.0.5/Mimora-1.0.5-windows-x64.msi",
+            "size": 1
+        })];
+        assert_eq!(select_installer_asset(&assets).unwrap().0, "Mimora-1.0.5-windows-x64.msi");
+    }
+
+    #[test]
+    fn installer_runs_silently_and_relaunches() {
+        assert_eq!(INSTALLER_ARGS, ["/S", "/UPDATE", "/R"]);
     }
 
     #[test]

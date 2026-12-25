@@ -1230,7 +1230,7 @@ pub fn run() {
             {
                 let app_u = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                     loop {
                         let enabled = app_u
                             .try_state::<AppState>()
