@@ -66,8 +66,16 @@ describe("SettingsView Updates & GitHub", () => {
     expect(screen.getByText("Release v0.2.0 available")).toBeInTheDocument();
     expect(screen.queryByText("KLIPY API")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("GitHub"));
+    const githubButtons = screen.getAllByRole("button", { name: "GitHub" });
+    expect(githubButtons).toHaveLength(2);
+    fireEvent.click(githubButtons[0]);
     expect(onOpenGitHub).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "kuberbassi.com" }));
+    expect(onOpenGitHub).toHaveBeenCalledWith("https://kuberbassi.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "me@kuberbassi.com" }));
+    expect(onOpenGitHub).toHaveBeenCalledWith("mailto:me@kuberbassi.com");
 
     fireEvent.click(screen.getByText("Logs"));
     expect(onOpenLogs).toHaveBeenCalledTimes(1);
