@@ -546,6 +546,35 @@ export function SettingsView({
           {updateError && (
             <p className="text-[11px] text-amber-200/85">{updateError}</p>
           )}
+
+          <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
+            <span>
+              Built by <span className="font-semibold text-white/85">Kuber Bassi</span>
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onOpenGitHub("https://github.com/kuberbassi/mimora")}
+                className="text-violet-200/85 hover:text-white transition-colors cursor-pointer"
+              >
+                GitHub
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenGitHub("https://kuberbassi.com")}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                kuberbassi.com
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenGitHub("mailto:me@kuberbassi.com")}
+                className="hover:text-white transition-colors cursor-pointer"
+              >
+                me@kuberbassi.com
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
