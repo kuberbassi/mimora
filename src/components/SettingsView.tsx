@@ -4,8 +4,10 @@ import {
   ArrowsClockwise,
   CloudArrowDown,
   CloudCheck,
+  Copyright,
   Cpu,
   DownloadSimple,
+  EnvelopeSimple,
   FolderOpen,
   GithubLogo,
   GoogleLogo,
@@ -547,31 +549,34 @@ export function SettingsView({
             <p className="text-[11px] text-amber-200/85">{updateError}</p>
           )}
 
-          <div className="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
-            <span>
-              Built by <span className="font-semibold text-white/85">Kuber Bassi</span>
-            </span>
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="pt-3.5 border-t border-white/[0.08] flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => onOpenGitHub("https://kuberbassi.com")}
+              title="kuberbassi.com"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-white/60 hover:text-white transition-colors cursor-pointer"
+            >
+              <Copyright size={14} weight="duotone" className="text-white/45" />
+              <span>Kuber Bassi</span>
+            </button>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOpenGitHub("https://github.com/kuberbassi/mimora")}
-                className="text-violet-200/85 hover:text-white transition-colors cursor-pointer"
+                aria-label="Mimora on GitHub"
+                title="GitHub"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white transition-colors cursor-pointer"
               >
-                GitHub
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenGitHub("https://kuberbassi.com")}
-                className="hover:text-white transition-colors cursor-pointer"
-              >
-                kuberbassi.com
+                <GithubLogo size={15} weight="fill" />
               </button>
               <button
                 type="button"
                 onClick={() => onOpenGitHub("mailto:me@kuberbassi.com")}
-                className="hover:text-white transition-colors cursor-pointer"
+                aria-label="Email me@kuberbassi.com"
+                title="me@kuberbassi.com"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white transition-colors cursor-pointer"
               >
-                me@kuberbassi.com
+                <EnvelopeSimple size={15} weight="fill" />
               </button>
             </div>
           </div>
