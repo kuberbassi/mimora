@@ -2,7 +2,7 @@
   "name": "mimora",
   "description": "Local-first universal GIF & reaction library for Windows",
   "private": true,
-  "version": "1.0.8",
+  "version": "1.0.9",
   "type": "module",
   "scripts": {
     "dev": "vite",
