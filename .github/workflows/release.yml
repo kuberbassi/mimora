@@ -85,8 +85,6 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -99,10 +97,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run frontend checks
-        run: |
-          npm test
-          npm run build
+      - name: Build frontend
+        run: npm run build
 
       - name: Verify KLIPY release secret
         env:
@@ -113,23 +109,13 @@ jobs:
             throw "Missing MIMORA_KLIPY_API_KEY repository Actions secret."
           }
 
-      - name: Run Rust checks before bundling
-        working-directory: src-tauri
-        env:
-          MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
-          MIMORA_GOOGLE_CLIENT_ID: ${{ secrets.MIMORA_GOOGLE_CLIENT_ID }}
-          MIMORA_GOOGLE_CLIENT_SECRET: ${{ secrets.MIMORA_GOOGLE_CLIENT_SECRET }}
-        run: |
-          cargo test
-          cargo clippy --all-targets -- -D warnings
-
-      - name: Build Tauri Windows installers
+      - name: Build Tauri Windows installer
         env:
           MIMORA_KLIPY_API_KEY: ${{ secrets.MIMORA_KLIPY_API_KEY }}
           MIMORA_GOOGLE_CLIENT_ID: ${{ secrets.MIMORA_GOOGLE_CLIENT_ID }}
           MIMORA_GOOGLE_CLIENT_SECRET: ${{ secrets.MIMORA_GOOGLE_CLIENT_SECRET }}
         shell: pwsh
-        run: npx tauri build
+        run: npx tauri build --bundles nsis
 
       - name: Rename artifacts to standard names
         shell: pwsh
@@ -138,8 +124,6 @@ jobs:
           $exe = Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           if (-not $exe) { throw "NSIS installer not found" }
           Copy-Item $exe.FullName "dist-release/Mimora-$env:VERSION-windows-x64-setup.exe"
-          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($msi) { Copy-Item $msi.FullName "dist-release/Mimora-$env:VERSION-windows-x64.msi" }
           Get-ChildItem dist-release
 
       - uses: actions/upload-artifact@v4

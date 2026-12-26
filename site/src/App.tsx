@@ -441,12 +441,6 @@ export default function App() {
                   <Windows11Icon size={16} />
                   <span>{release.version ? `Download Mimora v${release.version}` : "Download latest Mimora"}</span>
                 </a>
-                <a
-                  href={release.msiUrl}
-                  className="inline-flex items-center gap-1.5 rounded-full liquid-pill px-4 py-3 text-xs font-medium text-white/80 hover:text-white"
-                >
-                  MSI Installer
-                </a>
               </div>
             </motion.div>
           </section>
