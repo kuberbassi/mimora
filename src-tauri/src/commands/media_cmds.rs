@@ -363,11 +363,10 @@ pub async fn copy_and_use_gif(
             clipboard_win::copy_text(link)?;
             "link".to_string()
         }
-    } else if (mode == "link" && item.share_url.is_some())
-        || (mode == "smart" && is_picker && target.is_discord() && item.share_url.is_some())
-    {
-        let link = item.share_url.clone().unwrap();
-        clipboard_win::copy_text(&link)?;
+    } else if let Some(link) = item.share_url.as_deref().filter(|_| {
+        mode == "link" || (mode == "smart" && is_picker && target.is_discord())
+    }) {
+        clipboard_win::copy_text(link)?;
         "link".to_string()
     } else if mode == "mp4" || (mode == "smart" && is_picker && target.is_whatsapp_or_telegram()) {
         let mp4_file = ensure_mp4_file(&state.db, &state.http, &state.app_data_dir, &item).await?;

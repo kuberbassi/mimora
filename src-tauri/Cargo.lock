@@ -2396,10 +2396,12 @@ checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 name = "mimora"
 version = "1.0.13"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "hex",
  "image",
  "reqwest 0.12.28",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
