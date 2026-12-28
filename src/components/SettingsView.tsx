@@ -10,6 +10,7 @@ import {
   EnvelopeSimple,
   FolderOpen,
   GithubLogo,
+  Globe,
   GoogleLogo,
   ShieldCheck,
   SignOut,
@@ -560,6 +561,15 @@ export function SettingsView({
               <span>Kuber Bassi</span>
             </button>
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenGitHub("https://mimora.kuberbassi.com/")}
+                aria-label="Mimora website"
+                title="mimora.kuberbassi.com"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full liquid-pill text-white/75 hover:text-white transition-colors cursor-pointer"
+              >
+                <Globe size={15} weight="duotone" />
+              </button>
               <button
                 type="button"
                 onClick={() => onOpenGitHub("https://github.com/kuberbassi/mimora")}

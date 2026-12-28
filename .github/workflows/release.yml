@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [release]
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -179,9 +179,6 @@ jobs:
         with:
           subject-path: artifacts/*
 
-      - name: Stamp version files
-        run: node scripts/release/set-version.mjs "$VERSION"
-
       - name: Create tag and GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -192,10 +189,13 @@ jobs:
           fail_on_unmatched_files: true
 
       - name: Commit stamped version files to main
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/release'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          node scripts/release/set-version.mjs "$VERSION"
           git add package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
           if git diff --cached --quiet; then
             echo "Version files already up to date"
