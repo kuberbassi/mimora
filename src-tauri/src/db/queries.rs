@@ -45,6 +45,10 @@ impl Database {
         if let Some(st) = q.source_type.filter(|s| !s.is_empty() && *s != "all") {
             conds.push("g.source_type = ?");
             args.push(st.to_string());
+        } else if !q.recent_only && !q.favorites_only && q.collection_id.is_none_or(|c| c.is_empty()) {
+            // Keep "All" limited to local/saved files and liked provider bookmarks;
+            // unliked remote-only KLIPY bookmarks belong in Recents, not All.
+            conds.push("(g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)");
         }
         if q.favorites_only {
             conds.push("f.gif_id IS NOT NULL");
@@ -436,9 +440,12 @@ impl Database {
         let (total, anime_cartoon, live_meme): (i64, i64, i64) = conn
             .query_row(
                 "SELECT COUNT(1),
-                        COALESCE(SUM(universe = 'anime_cartoon'), 0),
-                        COALESCE(SUM(universe = 'live_meme'), 0)
-                 FROM gifs WHERE (?1 = '' OR source_type = ?1)",
+                        COALESCE(SUM(g.universe = 'anime_cartoon'), 0),
+                        COALESCE(SUM(g.universe = 'live_meme'), 0)
+                 FROM gifs g
+                 LEFT JOIN favorites f ON f.gif_id = g.id
+                 WHERE (?1 = '' OR g.source_type = ?1)
+                   AND (?1 != '' OR g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)",
                 params![st],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -447,9 +454,12 @@ impl Database {
         let u = universe.filter(|u| !u.is_empty() && *u != "all").unwrap_or("");
         let mut stmt = conn
             .prepare_cached(
-                "SELECT primary_vibe, COUNT(1) FROM gifs
-                 WHERE (?1 = '' OR universe = ?1) AND (?2 = '' OR source_type = ?2)
-                 GROUP BY primary_vibe",
+                "SELECT g.primary_vibe, COUNT(1) FROM gifs g
+                 LEFT JOIN favorites f ON f.gif_id = g.id
+                 WHERE (?1 = '' OR g.universe = ?1)
+                   AND (?2 = '' OR g.source_type = ?2)
+                   AND (?2 != '' OR g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)
+                 GROUP BY g.primary_vibe",
             )
             .map_err(|e| e.to_string())?;
         let vibes = stmt
