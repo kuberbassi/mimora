@@ -46,9 +46,9 @@ impl Database {
             conds.push("g.source_type = ?");
             args.push(st.to_string());
         } else if !q.recent_only && !q.favorites_only && q.collection_id.is_none_or(|c| c.is_empty()) {
-            // Keep "All" limited to local/saved files and liked provider bookmarks;
-            // unliked remote-only KLIPY bookmarks belong in Recents, not All.
-            conds.push("(g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)");
+            // Keep "All" limited to imported/saved library items and liked Discover bookmarks;
+            // unliked Discover KLIPY bookmarks (`content_hash LIKE 'klipy:%'`) belong in Recents, not All.
+            conds.push("(g.content_hash NOT LIKE 'klipy:%' OR g.local_path != '' OR f.gif_id IS NOT NULL)");
         }
         if q.favorites_only {
             conds.push("f.gif_id IS NOT NULL");
@@ -445,7 +445,7 @@ impl Database {
                  FROM gifs g
                  LEFT JOIN favorites f ON f.gif_id = g.id
                  WHERE (?1 = '' OR g.source_type = ?1)
-                   AND (?1 != '' OR g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)",
+                   AND (?1 != '' OR g.content_hash NOT LIKE 'klipy:%' OR g.local_path != '' OR f.gif_id IS NOT NULL)",
                 params![st],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
@@ -458,7 +458,7 @@ impl Database {
                  LEFT JOIN favorites f ON f.gif_id = g.id
                  WHERE (?1 = '' OR g.universe = ?1)
                    AND (?2 = '' OR g.source_type = ?2)
-                   AND (?2 != '' OR g.source_type != 'provider' OR g.local_path != '' OR f.gif_id IS NOT NULL)
+                   AND (?2 != '' OR g.content_hash NOT LIKE 'klipy:%' OR g.local_path != '' OR f.gif_id IS NOT NULL)
                  GROUP BY g.primary_vibe",
             )
             .map_err(|e| e.to_string())?;

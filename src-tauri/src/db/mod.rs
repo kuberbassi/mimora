@@ -887,6 +887,16 @@ mod tests {
         ).unwrap();
         assert_eq!(db.get_gif(&liked_id).unwrap().use_count, 0);
         assert!(db.get_gif(&liked_id).unwrap().last_used_at.is_none());
+        // A previously imported library GIF rewired to stream from KLIPY (sha256 content_hash, empty local_path)
+        // stays visible in "All" even when not favorited or recently used.
+        let imported_file = tmp.join("legacy-klipy.gif");
+        fs::write(&imported_file, b"GIF89a_legacy_klipy").unwrap();
+        let (legacy_id, _) = db.import_single_file(&imported_file, false, Some("klipy"), Some("https://static.klipy.com/legacy.gif"), None, &[]).unwrap();
+        db.writer.lock().unwrap().execute(
+            "UPDATE gifs SET source_type = 'provider', source_provider = 'klipy', local_path = '', file_size = 0 WHERE id = ?1",
+            params![&legacy_id],
+        ).unwrap();
+
         let recent = GifQuery { recent_only: true, ..Default::default() };
         let all = GifQuery::default();
         let items = db.list_gifs(&recent).unwrap();
@@ -894,16 +904,18 @@ mod tests {
         assert_eq!(items[0].id, liked_id);
         db.record_usage(&remote_id).unwrap();
         assert_eq!(db.list_gifs(&recent).unwrap()[0].id, remote_id);
-        assert_eq!(db.list_gifs(&all).unwrap().len(), 3);
-        assert_eq!(db.get_category_counts(None, None).unwrap().total, 3);
+        assert_eq!(db.list_gifs(&all).unwrap().len(), 4);
+        assert_eq!(db.get_category_counts(None, None).unwrap().total, 4);
 
-        // Unliking a KLIPY bookmark removes it from "All" and category counts while keeping it in Recents.
+        // Unliking a Discover KLIPY bookmark removes it from "All" and category counts while keeping it in Recents,
+        // and does NOT hide the imported library GIF.
         db.set_favorite(&remote_id, false).unwrap();
         assert_eq!(db.list_gifs(&recent).unwrap().len(), 3);
-        assert_eq!(db.list_gifs(&all).unwrap().len(), 2);
+        assert_eq!(db.list_gifs(&all).unwrap().len(), 3);
         assert!(db.list_gifs(&all).unwrap().iter().all(|g| g.id != remote_id));
-        assert_eq!(db.get_category_counts(None, None).unwrap().total, 2);
-        assert_eq!(db.total_count().unwrap(), 3);
+        assert!(db.list_gifs(&all).unwrap().iter().any(|g| g.id == legacy_id));
+        assert_eq!(db.get_category_counts(None, None).unwrap().total, 3);
+        assert_eq!(db.total_count().unwrap(), 4);
         let manifest = crate::backup::build_manifest(&db, false).unwrap();
         crate::backup::restore_manifest_into_db(&db, &manifest).unwrap();
         assert_eq!(db.list_gifs(&recent).unwrap()[0].id, remote_id);
