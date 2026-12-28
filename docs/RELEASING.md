@@ -18,3 +18,10 @@ Actions → Release → Run workflow → choose `bump` = `minor` or `major`.
 
 ## Auto-update
 The app checks `releases/latest` 10 s after start and every 6 h (setting `autoUpdate` is on by default), picks the `*-windows-x64-setup.exe` asset (falls back to legacy `*-setup.exe`, `.exe`, `.msi`), verifies the GitHub SHA-256 digest, then runs the installer silently (`/S /UPDATE /R`). The app installs per-user, so no UAC prompt. The app also launches at login hidden in the tray (`--autostart`), enabled by default.
+
+
+## Ed25519 Checksum Signing Public Key
+Releases automatically sign `checksums-sha256.txt` → `checksums-sha256.txt.sig` using the repository's `UPDATE_SIGNING_PRIVATE_KEY` secret. Verify with:
+```sh
+node scripts/release/sign-checksums.mjs --verify checksums-sha256.txt checksums-sha256.txt.sig MCowBQYDK2VwAyEAaLGPRFXlcdKoEeYhN1N8E4nazkPv9dT+5mSIgjvCS/U=
+```
