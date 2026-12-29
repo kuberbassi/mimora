@@ -240,7 +240,7 @@ fn verify_ed25519_signature(
 
 fn parse_checksum_for_asset(manifest: &str, asset_name: &str) -> Option<String> {
     for line in manifest.lines() {
-        let mut parts = line.trim().split_whitespace();
+        let mut parts = line.split_whitespace();
         let hash = parts.next()?;
         let name = parts.next()?.trim_start_matches('*');
         if name.eq_ignore_ascii_case(asset_name)
