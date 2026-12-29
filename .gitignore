@@ -22,3 +22,10 @@ gifs.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Local AI agent instructions & skills
+AGENTS.md
+AGENT.md
+CLAUDE.md
+.agents/
+.claude/
