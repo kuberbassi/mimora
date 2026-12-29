@@ -56,6 +56,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "Kuber Bassi",
     "windows": {
       "nsis": {
         "installMode": "currentUser"
