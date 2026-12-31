@@ -51,6 +51,7 @@ impl Database {
                 "always_animate_grid" => s.always_animate_grid = v == "true",
                 "auto_update_check" => s.auto_update_check = v == "true",
                 "launch_at_startup" => s.launch_at_startup = v == "true",
+                "offline_mode" => s.offline_mode = v == "true",
                 _ => {}
             }
         }
@@ -67,6 +68,7 @@ impl Database {
             ("always_animate_grid", s.always_animate_grid.to_string()),
             ("auto_update_check", s.auto_update_check.to_string()),
             ("launch_at_startup", s.launch_at_startup.to_string()),
+            ("offline_mode", s.offline_mode.to_string()),
         ];
         for (k, v) in pairs {
             conn.execute(

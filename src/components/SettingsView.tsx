@@ -182,6 +182,15 @@ export function SettingsView({
               label="Animate grid previews"
               description="Plays crisp GIFs smoothly like Discover (turn off for static posters)"
             />
+
+            <LiquidToggle
+              checked={Boolean(settings.offlineMode)}
+              onChange={(val) =>
+                onSaveSettings({ ...settings, offlineMode: val }, true)
+              }
+              label="Offline library only"
+              description="Hides online Discover tab and keeps browsing strictly local"
+            />
           </div>
         </div>
 

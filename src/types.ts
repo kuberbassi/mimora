@@ -105,6 +105,7 @@ export interface AppSettings {
   alwaysAnimateGrid: boolean;
   autoUpdateCheck: boolean;
   launchAtStartup: boolean;
+  offlineMode?: boolean;
 }
 
 export interface UpdateInfo {

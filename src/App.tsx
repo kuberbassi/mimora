@@ -757,7 +757,9 @@ export function App() {
     { id: "favorites", label: "Favourites", icon: <Heart size={16} weight="duotone" /> },
     { id: "recent", label: "Recent", icon: <Clock size={16} weight="duotone" /> },
     { id: "collections", label: "Collections", icon: <Stack size={16} weight="duotone" /> },
-    { id: "discover", label: "Discover", icon: <Globe size={16} weight="duotone" /> },
+    ...(!settings.offlineMode
+      ? [{ id: "discover" as NavSection, label: "Discover", icon: <Globe size={16} weight="duotone" /> }]
+      : []),
     {
       id: "settings",
       label: "Settings",

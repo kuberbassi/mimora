@@ -99,6 +99,8 @@ pub struct AppSettings {
     pub auto_update_check: bool,
     #[serde(default = "default_true")]
     pub launch_at_startup: bool,
+    #[serde(default)]
+    pub offline_mode: bool,
 }
 
 impl Default for AppSettings {
@@ -111,6 +113,7 @@ impl Default for AppSettings {
             always_animate_grid: true,
             auto_update_check: true,
             launch_at_startup: true,
+            offline_mode: false,
         }
     }
 }
