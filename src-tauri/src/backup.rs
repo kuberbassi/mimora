@@ -822,6 +822,7 @@ mod tests {
             always_animate_grid: false,
             auto_update_check: false,
             launch_at_startup: true,
+            offline_mode: false,
         };
         db.save_settings(&settings).unwrap();
 
