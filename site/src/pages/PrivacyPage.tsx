@@ -77,7 +77,7 @@ export function PrivacyPage() {
     <LegalShell
       badge="Privacy Policy"
       title="Mimora Privacy Policy"
-      updatedAt="December 8, 2026"
+      updatedAt="December 31, 2026"
     >
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-white">1. Overview</h2>

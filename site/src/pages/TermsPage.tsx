@@ -5,7 +5,7 @@ export function TermsPage() {
     <LegalShell
       badge="Terms of Service"
       title="Mimora Terms of Service"
-      updatedAt="December 8, 2026"
+      updatedAt="December 31, 2026"
     >
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-white">1. Acceptance of Terms</h2>
@@ -30,7 +30,16 @@ export function TermsPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-white">2. License &amp; Intended Use</h2>
         <p>
-          Mimora is provided free of charge for personal desktop reaction management on Windows 11. You may organize local media you own or have permission to store, import custom GIFs and video clips, and save bookmark references to third-party reaction providers.
+          Mimora is free, open-source software licensed under the{" "}
+          <a
+            href="https://github.com/kuberbassi/mimora/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-violet-300 hover:underline"
+          >
+            GNU General Public License v3.0 (GPL-3.0-only)
+          </a>{" "}
+          for personal desktop reaction management on Windows 11. You may organize local media you own or have permission to store, import custom GIFs and video clips, and save bookmark references to third-party reaction providers.
         </p>
       </section>
 
